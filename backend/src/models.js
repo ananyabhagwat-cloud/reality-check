@@ -1,0 +1,12 @@
+import mongoose from 'mongoose';
+const {Schema,model,models}=mongoose;
+const userSchema=new Schema({email:{type:String,unique:true,required:true,lowercase:true},passwordHash:{type:String,required:true,select:false},displayName:String},{timestamps:true});
+const investigationSchema=new Schema({moduleType:{type:String,default:'product'},inputType:{type:String,enum:['link','details','code'],required:true},input:{primary:{type:String,required:true},brand:String,seller:String,listedPrice:String,region:String,notes:String},owner:{type:Schema.Types.ObjectId,ref:'User',default:null,index:true},status:{type:String,enum:['queued','running','partial','complete','failed'],default:'queued'},progress:{type:Number,default:0},currentStage:String,steps:[Schema.Types.Mixed],errorMessage:String},{timestamps:true});
+const sourceSchema=new Schema({investigation:{type:Schema.Types.ObjectId,ref:'Investigation',index:true},url:String,canonicalUrl:String,title:String,publisher:String,snippet:String,excerpt:String,retrievedAt:Date,fetchStatus:String},{timestamps:true});
+const reportSchema=new Schema({investigation:{type:Schema.Types.ObjectId,ref:'Investigation',index:true},version:Number,summary:String,findings:[Schema.Types.Mixed],unknowns:[String],limitations:[String],sourceIds:[Schema.Types.ObjectId]},{timestamps:true});
+const jobSchema=new Schema({investigation:Schema.Types.ObjectId,stage:String,status:String,attempts:Number,error:String},{timestamps:true});
+export const User=models.User||model('User',userSchema);
+export const Investigation=models.Investigation||model('Investigation',investigationSchema);
+export const Source=models.Source||model('Source',sourceSchema);
+export const Report=models.Report||model('Report',reportSchema);
+export const JobRun=models.JobRun||model('JobRun',jobSchema);
