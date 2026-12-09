@@ -41,7 +41,6 @@ export function VerifyProductPage() {
   const [price, setPrice] = useState('');
   const [region, setRegion] = useState('');
   const [notes, setNotes] = useState('');
-  const [files, setFiles] = useState([]);
 
   const [validationState, setValidationState] = useState(null); // null | 'error' | 'ready'
   const [submitting, setSubmitting] = useState(false);
@@ -80,12 +79,6 @@ export function VerifyProductPage() {
     setBackendNotice(null);
     setValidationState(isPrimaryValid() ? 'ready' : 'error');
   };
-
-  const handleFileChange = (e) => {
-    const selected = Array.from(e.target.files || []);
-    setFiles(selected);
-  };
-
   const handleStartInvestigation = async () => {
     if (!isPrimaryValid()) {
       setValidationState('error');
@@ -106,7 +99,6 @@ export function VerifyProductPage() {
           listedPrice: price.trim() || undefined,
           region: region.trim() || undefined,
           notes: notes.trim() || undefined,
-          attachmentNames: files.map((f) => f.name),
         },
       });
       if (created?.id) {
@@ -114,9 +106,7 @@ export function VerifyProductPage() {
         return;
       }
     } catch (error) {
-      setBackendNotice(
-        'The backend investigation service is not connected yet. Once the Express + MongoDB API is running, starting an investigation will create a real case ID and fetch live sources.'
-      );
+      setBackendNotice(error.message || 'The investigation could not be started. Check that the backend, MongoDB and Ollama are running.');
     } finally {
       setSubmitting(false);
     }
@@ -266,32 +256,7 @@ export function VerifyProductPage() {
                   placeholder="For example: the price seems low, or the photos look different"
                 />
 
-                <label
-                  className="col center g8"
-                  style={{
-                    border: '1px dashed #BEB9C9',
-                    borderRadius: 16,
-                    padding: 22,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <span className="h4">Add screenshots or photos</span>
-                  <span className="small muted">Listing, packaging or label images</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*"
-                    aria-label="Upload images"
-                    onChange={handleFileChange}
-                    style={{ maxWidth: 220, fontSize: 12 }}
-                  />
-                  {files.length > 0 && (
-                    <span className="mono small" style={{ color: '#51399F' }}>
-                      {files.length} file{files.length > 1 ? 's' : ''} selected:{' '}
-                      {files.map((f) => f.name).join(', ')}
-                    </span>
-                  )}
-                </label>
+                <Banner variant="info">Image and packaging-photo analysis is not enabled yet. Add product identifiers and a public listing link for this investigation.</Banner>/label>
               </div>
 
               <div className="row between g16">
