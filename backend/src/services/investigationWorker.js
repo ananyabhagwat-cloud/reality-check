@@ -3,7 +3,7 @@ import net from 'node:net';
 import { Investigation, Source, Report, JobRun } from '../models.js';
 
 const OLLAMA_URL = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.1:8b';
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2:3b';
 const MAX_SOURCES = Number(process.env.MAX_SOURCES || 8);
 const TIMEOUT_MS = 12000;
 
