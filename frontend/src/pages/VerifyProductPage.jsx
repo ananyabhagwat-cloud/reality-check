@@ -113,7 +113,7 @@ export function VerifyProductPage() {
         navigate(`/investigations/${created.id}/progress`);
         return;
       }
-    } catch {
+    } catch (error) {
       setBackendNotice(
         'The backend investigation service is not connected yet. Once the Express + MongoDB API is running, starting an investigation will create a real case ID and fetch live sources.'
       );
