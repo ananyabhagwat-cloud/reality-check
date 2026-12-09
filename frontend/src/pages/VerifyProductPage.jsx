@@ -16,7 +16,7 @@ const MODE_OPTIONS = [
 
 const CHECK_LIST = [
   ['Product identity', 'name or code'],
-  ['Authenticity indicators', 'photos help'],
+  ['Authenticity indicators', 'public indicators'],
   ['Seller reliability', 'seller or link'],
   ['Listing accuracy', 'link'],
   ['Safety and recalls', 'name or code'],
@@ -256,7 +256,7 @@ export function VerifyProductPage() {
                   placeholder="For example: the price seems low, or the photos look different"
                 />
 
-                <Banner variant="info">Image and packaging-photo analysis is not enabled yet. Add product identifiers and a public listing link for this investigation.</Banner>/label>
+                <Banner variant="info">Image and packaging-photo analysis is not enabled yet. Add product identifiers and a public listing link for this investigation.</Banner>
               </div>
 
               <div className="row between g16">
