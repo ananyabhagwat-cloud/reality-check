@@ -1,0 +1,25 @@
+import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import { optionalAuth } from './middleware/auth.js';
+import { errorHandler, notFound } from './middleware/errors.js';
+import authRoutes from './routes/auth.js';
+import investigationRoutes from './routes/investigations.js';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(helmet());
+const allowed = (process.env.CLIENT_ORIGIN || 'http://localhost:5173').split(',').map(v => v.trim());
+app.use(cors({ origin(origin, callback) { if (!origin || allowed.includes(origin)) return callback(null, true); callback(new Error('Origin is not allowed by CORS.')); }, credentials: true }));
+app.use(express.json({ limit: '32kb' }));
+app.use(cookieParser());
+app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: 'draft-7', legacyHeaders: false }));
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'reality-check-api', database: 'connected' }));
+app.use(optionalAuth);
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false }), authRoutes);
+app.use('/api/investigations', investigationRoutes);
+app.use(notFound);
+app.use(errorHandler);
+export default app;
