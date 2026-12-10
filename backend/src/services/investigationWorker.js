@@ -167,6 +167,31 @@ function reviewMatch(text,input){
  if(nameHits.length>=1&&(!id.brand.length||brandHits.length>0))return{status:'uncertain',score:45,reason:'Only partial product-name evidence matches.'};
  return{status:'excluded',score:0,reason:'The excerpt does not establish a match to this product.'};
 }
+function extractStructuredReviews(html='',title='',input={}){
+ const output=[],seen=new Set(),queue=[];
+ for(const match of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const parsed=JSON.parse(match[1].trim());queue.push(...(Array.isArray(parsed)?parsed:[parsed]));}catch{}}
+ while(queue.length){
+  const node=queue.shift();if(!node||typeof node!=='object')continue;
+  if(Array.isArray(node)) {queue.push(...node);continue;}
+  if(Array.isArray(node['@graph']))queue.push(...node['@graph']);
+  const reviews=node.review?(Array.isArray(node.review)?node.review:[node.review]):[];
+  for(const review of reviews){
+   if(!review||typeof review!=='object')continue;
+   const text=String(review.reviewBody||review.description||'').replace(/\s+/g,' ').trim();
+   if(text.length<80||text.length>1200)continue;
+   const match=reviewMatch(text+' '+title,input);if(match.status==='excluded')continue;
+   const key=reviewDedupeKey(text);if(seen.has(key))continue;seen.add(key);
+   const rating=review.reviewRating?.ratingValue??review.reviewRating?.rating??null;
+   const date=review.datePublished||review.dateCreated||null;
+   output.push({text,rating,reviewDate:date?new Date(date):null,verifiedPurchase:null,identity:match});
+  }
+  if(String(node['@type']||'').toLowerCase()==='review'){
+   const text=String(node.reviewBody||node.description||'').replace(/\s+/g,' ').trim();
+   if(text.length>=80&&text.length<=1200){const match=reviewMatch(text+' '+title,input);if(match.status!=='excluded'){const key=reviewDedupeKey(text);if(!seen.has(key)){seen.add(key);output.push({text,rating:node.reviewRating?.ratingValue??null,reviewDate:node.datePublished?new Date(node.datePublished):null,verifiedPurchase:null,identity:match});}}}
+  }
+ }
+ return output.slice(0,30);
+}
 function reviewDedupeKey(text){
  const normalized=String(text||'').toLowerCase().replaceAll('https://',' ').replaceAll('http://',' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).join(' ');
  return createHash('sha256').update(normalized).digest('hex');
@@ -251,12 +276,16 @@ export async function runInvestigation(id){
   }
   counts.discovered=old.length+audit.length;
   await step('Retrieving candidate pages before judging product relevance',28);
-  await mapLimit(audit,4,async item=>{try{const page=await safeFetch(item.candidate.url),body=cleanText(page.html);if(body.length<100)throw Error('Page returned too little readable content.');const title=pageTitle(page.html)||item.candidate.title||'Untitled public page',host=new URL(page.url).hostname,match=relevance((title+' '+page.url+' '+body.slice(0,12000)),resolvedInput);item.source.title=title;item.source.publisher=host;item.source.platform=platform(host);item.source.category=category(host);item.source.url=page.url;item.source.canonicalUrl=page.url;item.source.contentType=page.contentType;item.source.retrievedAt=new Date();item.source.relevanceScore=match.score;item.source.excerpt=body.slice(0,18000);item.source.priceEvidence=extractPagePrices(page.html,page.url);if(!match.accepted){item.source.fetchStatus='excluded';item.source.accessError='Retrieved successfully but excluded: '+match.reason+'. Relevance score '+match.score+'/100.';item.source.snippet=body.slice(0,500);counts.excluded++;}else{item.source.fetchStatus='retrieved';item.source.snippet=body.slice(0,700);item.source.sourceType=REVIEW_HOSTS.test(host)?'marketplace-or-community':'public-page';counts.retrieved++;counts.accepted++;if(REVIEW_HOSTS.test(host)){for(const text of reviewLines(body,title,resolvedInput)){
- const match=reviewMatch(text,resolvedInput);
- if(match.status==='excluded')continue;
- const dedupeKey=reviewDedupeKey(text);
- await Review.updateOne({investigation:id,dedupeKey},{$setOnInsert:{investigation:id,source:item.source._id,platform:item.source.platform,url:page.url,text,sentiment:'unclassified',riskLabels:[],dedupeKey,reviewIdentityStatus:match.status,identityScore:match.score,identityReason:match.reason}},{upsert:true});
-}}}await item.source.save();}catch(e){item.source.fetchStatus='unavailable';item.source.accessError=e.message;item.source.snippet='Could not retrieve page: '+e.message;await item.source.save();counts.unavailable++;}});
+  await mapLimit(audit,4,async item=>{try{const page=await safeFetch(item.candidate.url),body=cleanText(page.html);if(body.length<100)throw Error('Page returned too little readable content.');const title=pageTitle(page.html)||item.candidate.title||'Untitled public page',host=new URL(page.url).hostname,match=relevance((title+' '+page.url+' '+body.slice(0,12000)),resolvedInput);item.source.title=title;item.source.publisher=host;item.source.platform=platform(host);item.source.category=category(host);item.source.url=page.url;item.source.canonicalUrl=page.url;item.source.contentType=page.contentType;item.source.retrievedAt=new Date();item.source.relevanceScore=match.score;item.source.excerpt=body.slice(0,18000);item.source.priceEvidence=extractPagePrices(page.html,page.url);if(!match.accepted){item.source.fetchStatus='excluded';item.source.accessError='Retrieved successfully but excluded: '+match.reason+'. Relevance score '+match.score+'/100.';item.source.snippet=body.slice(0,500);counts.excluded++;}else{item.source.fetchStatus='retrieved';item.source.snippet=body.slice(0,700);item.source.sourceType=REVIEW_HOSTS.test(host)?'marketplace-or-community':'public-page';counts.retrieved++;counts.accepted++;if(REVIEW_HOSTS.test(host)){
+ const structured=extractStructuredReviews(page.html,title,resolvedInput);
+ const candidates=[...structured,...reviewLines(body,title,resolvedInput).map(text=>({text,rating:null,reviewDate:null,verifiedPurchase:null,identity:reviewMatch(text,resolvedInput)}))];
+ for(const review of candidates){
+  const match=review.identity||reviewMatch(review.text,resolvedInput);
+  if(match.status==='excluded')continue;
+  const dedupeKey=reviewDedupeKey(review.text);
+  await Review.updateOne({investigation:id,dedupeKey},{$setOnInsert:{investigation:id,source:item.source._id,platform:item.source.platform,url:page.url,text:review.text,rating:review.rating,reviewDate:review.reviewDate,verifiedPurchase:review.verifiedPurchase,sentiment:'unclassified',riskLabels:[],dedupeKey,reviewIdentityStatus:match.status,identityScore:match.score,identityReason:match.reason}},{upsert:true});
+ }
+}}await item.source.save();}catch(e){item.source.fetchStatus='unavailable';item.source.accessError=e.message;item.source.snippet='Could not retrieve page: '+e.message;await item.source.save();counts.unavailable++;}});
   // Exclude historic search-engine pages so they can never be analysed as evidence.
   const all=await Source.find({investigation:id});for(const s of all){if(searchEngine(s.url||s.canonicalUrl||'')){s.fetchStatus='excluded';s.accessError='Search engine pages are discovery results, not independent evidence.';s.excerpt='';s.snippet='Excluded search result page.';await s.save();}}
   const finalSources=await Source.find({investigation:id}).sort({createdAt:1}),reviews=await Review.find({investigation:id}).limit(150);
@@ -279,4 +308,4 @@ export async function runInvestigation(id){
  }catch(error){console.error('[RealityCheck] Investigation failed',{investigationId:String(id),stage:investigation.currentStage,error:error.message});investigation.status='failed';investigation.currentStage='Investigation stopped';investigation.errorMessage=error.message;await investigation.save();job.status='failed';job.error=error.message;await job.save();}
 }
 
-export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage };
+export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews };
