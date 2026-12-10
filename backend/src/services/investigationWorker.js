@@ -18,10 +18,14 @@ function tokens(value = '') {
 }
 function productIdentity(input) {
   const identity = { terms: [], asin: '', searchName: '' };
-  let primary = input.inputType === 'link' ? '' : (input.primary || '');
-  if (input.inputType === 'link') {
+  let primary = input.primary || '';
+  // Detect pasted URLs by value as well as inputType. Older form versions
+  // stored URL submissions under different labels, leaving product identity empty.
+  const rawPrimary = String(input.primary || '').trim().replace(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/i, '$2');
+  const isUrlInput = input.inputType === 'link' || /^https?:\/\//i.test(rawPrimary);
+  if (isUrlInput) {
     try {
-      const url = new URL(input.primary);
+      const url = new URL(rawPrimary);
       const host = url.hostname.toLowerCase();
       if (/(^|\.)amazon\./.test(host)) {
         const segments = url.pathname.split('/').filter(Boolean);
