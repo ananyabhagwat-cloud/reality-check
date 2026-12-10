@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -124,4 +124,19 @@ test('does not mistake anti-bot or generic store pages for product identity',()=
  const generic=extractListingDetails('<title>Amazon.in: Shop Online</title>','https://amazon.in/product/opaque',{});
  assert.equal(blocked.productName,'');
  assert.equal(generic.productName,'');
+});
+
+test('builds transparent source, review, price and claim coverage metrics',()=>{
+ const coverage=buildEvidenceCoverage(
+  [{fetchStatus:'retrieved',platform:'Reddit'},{fetchStatus:'excluded',platform:'Amazon'},{fetchStatus:'unavailable',platform:'Flipkart'}],
+  [{reviewIdentityStatus:'exact'},{reviewIdentityStatus:'likely'},{reviewIdentityStatus:'uncertain'}],
+  [{comparable:true,identityStatus:'exact'},{comparable:false,identityStatus:'likely'}],
+  [{status:'manufacturer-stated'},{status:'unverified'}],
+  [{provider:'Google',queriesAttempted:4,resultsReturned:7,errors:[{query:'x',error:'blocked'}]},{provider:'Bing',queriesAttempted:4,resultsReturned:3,errors:[]}]);
+ assert.deepEqual(coverage.sources,{discovered:0,retrieved:1,partial:0,unavailable:1,excluded:1,failed:0});
+ assert.deepEqual(coverage.reviews,{exact:1,likely:1,uncertain:1,excluded:0});
+ assert.deepEqual(coverage.prices,{total:2,comparable:1,likely:1,uncertain:0});
+ assert.equal(coverage.claims.independentlySupported,0);
+ assert.deepEqual(coverage.search,{providers:2,queriesAttempted:8,candidateResults:10,providerErrors:1});
+ assert.deepEqual(coverage.platforms,{Reddit:1,Amazon:1,Flipkart:1});
 });
