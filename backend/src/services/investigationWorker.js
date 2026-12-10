@@ -23,11 +23,11 @@ function productIdentity(input) {
     try {
       const url = new URL(input.primary);
       const host = url.hostname.toLowerCase();
-      if (/(^|\\.)amazon\\./.test(host)) {
+      if (/(^|\.)amazon\./.test(host)) {
         const segments = url.pathname.split('/').filter(Boolean);
         const dpIndex = segments.findIndex(part => part.toLowerCase() === 'dp' || part.toLowerCase() === 'product');
         if (dpIndex > 0) primary = decodeURIComponent(segments[0].replace(/-/g, ' '));
-        const asinMatch = url.pathname.match(/\\/(?:dp|gp\\/product)\\/([A-Z0-9]{10})(?:[/?]|$)/i);
+        const asinMatch = url.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[/?]|$)/i);
         if (asinMatch) identity.asin = asinMatch[1].toUpperCase();
       } else {
         primary = url.pathname.split('/').filter(Boolean).slice(0, 2).join(' ').replace(/[-_]/g, ' ');
@@ -36,7 +36,7 @@ function productIdentity(input) {
   }
   const all = [...new Set(tokens([input.brand, primary, input.notes].filter(Boolean).join(' ')))];
   identity.terms = all.filter(term => term.length >= 3 && !/^b0[a-z0-9]{8}$/.test(term));
-  identity.searchName = [input.brand, primary].filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim();
+  identity.searchName = [input.brand, primary].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
   return identity;
 }
 function productTerms(input) {
