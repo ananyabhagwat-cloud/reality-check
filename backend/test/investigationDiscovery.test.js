@@ -118,3 +118,10 @@ test('product memory identity prefers stable GTIN identifiers',()=>{
  assert.equal(a,b);
  assert.notEqual(a,other);
 });
+
+test('does not mistake anti-bot or generic store pages for product identity',()=>{
+ const blocked=extractListingDetails('<title>Robot Check</title>','https://shop.example/product/opaque',{});
+ const generic=extractListingDetails('<title>Amazon.in: Shop Online</title>','https://amazon.in/product/opaque',{});
+ assert.equal(blocked.productName,'');
+ assert.equal(generic.productName,'');
+});
