@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "smoke": "node scripts/investigation-smoke-test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
