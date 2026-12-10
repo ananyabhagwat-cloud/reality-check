@@ -15,6 +15,36 @@ const REVIEW_HOSTS=/(^|\.)(amazon\.[a-z.]+|flipkart\.com|ebay\.[a-z.]+|walmart\.
 const tokens=value=>String(value||'').toLowerCase().replace(/https?:\/\/\S+/g,' ').replace(/[^a-z0-9]+/g,' ').split(/\s+/).filter(x=>x.length>2&&!STOP.has(x)&&!/^\d+$/.test(x));
 function privateIp(ip){if(net.isIPv4(ip)){const[a,b]=ip.split('.').map(Number);return a===0||a===10||a===127||a>=224||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127);}if(net.isIPv6(ip)){const x=ip.toLowerCase();return x==='::'||x==='::1'||x.startsWith('fc')||x.startsWith('fd')||x.startsWith('fe8')||x.startsWith('fe9')||x.startsWith('fea')||x.startsWith('feb')||x.startsWith('::ffff:127.')||x.startsWith('::ffff:10.');}return true;}
 async function assertPublic(raw){const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Only public HTTP(S) URLs are allowed.');if(['localhost','0.0.0.0'].includes(u.hostname)||u.hostname.endsWith('.local'))throw Error('Private network URLs are blocked.');if(net.isIP(u.hostname)){if(privateIp(u.hostname))throw Error('Private network URLs are blocked.');}else{const ips=await dns.lookup(u.hostname,{all:true,verbatim:true});if(!ips.length||ips.some(x=>privateIp(x.address)))throw Error('The host does not resolve exclusively to public addresses.');}return u;}
+function needsBrowserRendering(html=''){
+ const title=pageTitle(html);
+ const body=cleanText(html);
+ return body.length<350||/^(just a moment|checking your browser|enable javascript|javascript is required|robot check|attention required|access denied|captcha)/i.test(title);
+}
+async function renderWithBrowser(raw){
+ if(process.env.ENABLE_BROWSER_RENDERING!=='true')return null;
+ const executablePath=process.env.BROWSER_EXECUTABLE_PATH;
+ if(!executablePath)return null;
+ let browser;
+ try{
+  const {chromium}=await import('playwright-core');
+  browser=await chromium.launch({headless:true,executablePath,args:['--no-sandbox','--disable-dev-shm-usage']});
+  const page=await browser.newPage({userAgent:UA,viewport:{width:1365,height:900}});
+  page.setDefaultNavigationTimeout(22000);page.setDefaultTimeout(8000);
+  await page.route('**/*',async route=>{
+   const request=route.request(),url=request.url();
+   if(['image','media','font'].includes(request.resourceType()))return route.abort();
+   try{await assertPublic(url);return route.continue();}catch{return route.abort();}
+  });
+  const response=await page.goto(raw,{waitUntil:'domcontentloaded',timeout:22000});
+  await page.waitForTimeout(1200);
+  const html=(await page.content()).slice(0,900000);
+  const url=page.url();
+  await assertPublic(url);
+  if(!html||!/^https?:/i.test(url))return null;
+  return{url,html,contentType:response?.headers()?.['content-type']||'text/html; rendered',rendered:true};
+ }catch(error){return null;}
+ finally{if(browser)await browser.close().catch(()=>{});}
+}
 async function safeFetch(raw){
  let current=raw;
  for(let redirect=0;redirect<5;redirect++){
@@ -37,7 +67,7 @@ async function safeFetch(raw){
   if(!res.ok)throw Error('HTTP '+res.status);
   const type=res.headers.get('content-type')||'';
   if(!/text\/html|application\/xhtml\+xml|text\/plain|application\/rss\+xml/i.test(type))throw Error('Unsupported content type: '+type);
-  return{url:u.toString(),html:(await res.text()).slice(0,900000),contentType:type};
+  const html=(await res.text()).slice(0,900000);if(needsBrowserRendering(html)){const rendered=await renderWithBrowser(u.toString());if(rendered)return rendered;}return{url:u.toString(),html,contentType:type,rendered:false};
  }
  throw Error('Too many redirects.');
 }
@@ -336,4 +366,4 @@ export async function runInvestigation(id){
  }catch(error){console.error('[RealityCheck] Investigation failed',{investigationId:String(id),stage:investigation.currentStage,error:error.message});investigation.status='failed';investigation.currentStage='Investigation stopped';investigation.errorMessage=error.message;await investigation.save();job.status='failed';job.error=error.message;await job.save();}
 }
 
-export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse };
+export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse, needsBrowserRendering };
