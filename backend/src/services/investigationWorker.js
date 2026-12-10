@@ -179,7 +179,7 @@ function normalizeClaimChecks(items,sourceEvidence,brand=''){
  return (Array.isArray(items)?items:[]).slice(0,30).map(item=>{
   const claim=String(item?.claim||'').trim().slice(0,500),reason=String(item?.explanation||item?.reason||'').trim().slice(0,1200);
   const sourceIds=[...new Set((Array.isArray(item?.sourceIds)?item.sourceIds:[]).map(String).filter(id=>byId.has(id)))];
-  const sources=sourceIds.map(id=>byId.get(id)),domains=[...new Set(sources.map(s=>{try{return new URL(s.url).hostname.toLowerCase().replace(/^www[.] /,'');}catch{return'';}}).filter(Boolean))];
+  const sources=sourceIds.map(id=>byId.get(id)),domains=[...new Set(sources.map(s=>{try{return new URL(s.url).hostname.toLowerCase().replace(/^www[.]/,'');}catch{return'';}}).filter(Boolean))];
   let status=['manufacturer-stated','independently-supported','conflicting','unverified'].includes(item?.status)?item.status:'unverified';
   if(!claim)return null;
   if(status==='manufacturer-stated'&&(!brandToken||!sources.some(s=>{try{return new URL(s.url).hostname.toLowerCase().includes(brandToken);}catch{return false;}})))status='unverified';
