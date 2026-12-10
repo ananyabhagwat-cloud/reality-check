@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, validateAnalysisResponse } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -169,4 +169,27 @@ test('validates and bounds Ollama report fields before persistence',()=>{
 test('rejects non-object Ollama responses',()=>{
  assert.throws(()=>validateAnalysisResponse(null),/JSON object/);
  assert.throws(()=>validateAnalysisResponse([]),/JSON object/);
+});
+
+test('extracts review text from platform-specific review containers',()=>{
+ const input={inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'};
+ const review='I bought the Milton Duo Dlx 750 ml steel bottle for my daily commute and have used it for several weeks. The lid stays secure and the steel body feels sturdy.';
+ const cases=[
+  ['www.amazon.in','<div data-hook="review">'+review+' Verified Purchase</div>',true],
+  ['www.flipkart.com','<div class="t-ZTKy">'+review+'</div>',null],
+  ['www.reddit.com','<shreddit-comment data-testid="comment">'+review+'</shreddit-comment>',null],
+  ['www.trustpilot.com','<p data-service-review-text-typography>'+review+'</p>',null],
+  ['www.mouthshut.com','<div class="review-content">'+review+'</div>',null],
+  ['www.youtube.com','<yt-attributed-string id="content-text">'+review+'</yt-attributed-string>',null]
+ ];
+ for(const [host,html,verified] of cases){
+  const rows=extractPlatformReviews(html,host,input);
+  assert.equal(rows.length,1,host);
+  assert.match(rows[0].text,/Milton Duo Dlx/);
+  assert.equal(rows[0].verifiedPurchase,verified,host);
+ }
+});
+test('does not create platform review records from unrelated or short fragments',()=>{
+ const html='<p data-service-review-text-typography>Nice product.</p><p data-service-review-text-typography>I bought a different brand phone and used it for a month. It has a bright screen but the battery is average.</p>';
+ assert.deepEqual(extractPlatformReviews(html,'www.trustpilot.com',{inputType:'details',primary:'Milton Duo Dlx steel bottle',brand:'Milton'}),[]);
 });
