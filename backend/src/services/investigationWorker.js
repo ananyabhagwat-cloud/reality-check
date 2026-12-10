@@ -201,7 +201,7 @@ async function discover(input) {
           if(!isRelevant(`${item.title} ${item.url}`,input)) continue;
           all.push({...item,discoveryProvider:provider,query});
         }
-      } catch {}
+      } catch(error) { console.warn('[RealityCheck] Search provider failed', { provider, query, error: error.message }); }
     }
   }
   const unique=new Map();
