@@ -107,7 +107,32 @@ async function search(provider,query){
  const res=await fetch(url,{headers:{'User-Agent':UA,'Accept':'text/html,application/rss+xml'},signal:AbortSignal.timeout(13000)});if(!res.ok)throw Error('HTTP '+res.status);const body=await res.text();return provider==='DuckDuckGo'?ddgLinks(body,url):provider==='Google'?googleLinks(body,url):bingLinks(body);
 }
 function queries(input){const id=identity(input),n=id.searchName||id.terms.join(' '),q=[];if(id.asin){q.push('"'+id.asin+'"','"'+id.asin+'" review','"'+id.asin+'" complaint');}if(n){q.push('"'+n+'"','"'+n+'" reviews','"'+n+'" complaints feedback','"'+n+'" product experience','"'+n+'" specifications warranty','"'+n+'" site:amazon.in','"'+n+'" site:flipkart.com','"'+n+'" site:reddit.com','"'+n+'" site:youtube.com','"'+n+'" site:trustpilot.com','"'+n+'" site:mouthshut.com','"'+n+'" manufacturer specifications warranty','"'+n+'" India safety recall BIS');}return[...new Set(q)].slice(0,13);}
-async function discover(input){const diagnostics=[],candidates=[],qs=queries(input);for(const provider of ['Google','DuckDuckGo','Bing RSS']){let total=0,errors=[];for(const q of qs){try{const found=await search(provider,q);total+=found.length;for(const x of found)candidates.push({...x,discoveryProvider:provider,query:q});}catch(e){errors.push({query:q,error:e.message});}}diagnostics.push({provider,queriesAttempted:qs.length,resultsReturned:total,errors});}const map=new Map();for(const c of candidates){try{const u=new URL(c.url);u.hash='';for(const k of [...u.searchParams.keys()])if(/^utm_|^ref$|^tag$|^qid$|^sprefix$/i.test(k))u.searchParams.delete(k);const key=u.origin+u.pathname+u.search;if(!map.has(key))map.set(key,{...c,url:key});}catch{}}return{candidates:[...map.values()].slice(0,MAX_SOURCES),diagnostics};}
+async function mapLimit(items,limit,worker){
+ const results=new Array(items.length);let next=0;
+ const runners=Array.from({length:Math.min(limit,items.length)},async()=>{
+  while(true){const index=next++;if(index>=items.length)return;results[index]=await worker(items[index],index);}
+ });
+ await Promise.all(runners);return results;
+}
+async function discover(input){
+ const diagnostics=[],candidates=[],qs=queries(input),providers=['Google','DuckDuckGo','Bing RSS'];
+ const tasks=providers.flatMap(provider=>qs.map(query=>({provider,query})));
+ const results=await mapLimit(tasks,5,async task=>{
+  try{return{...task,found:await search(task.provider,task.query),error:null};}
+  catch(error){return{...task,found:[],error:error.message};}
+ });
+ for(const provider of providers){
+  const rows=results.filter(x=>x.provider===provider),errors=rows.filter(x=>x.error).map(x=>({query:x.query,error:x.error}));
+  const total=rows.reduce((sum,x)=>sum+x.found.length,0);
+  diagnostics.push({provider,queriesAttempted:qs.length,resultsReturned:total,errors});
+  for(const row of rows)for(const x of row.found)candidates.push({...x,discoveryProvider:provider,query:row.query});
+ }
+ const map=new Map();
+ for(const candidate of candidates){
+  try{const u=new URL(candidate.url);u.hash='';for(const k of [...u.searchParams.keys()])if(/^utm_|^ref$|^tag$|^qid$|^sprefix$/i.test(k))u.searchParams.delete(k);const key=u.origin+u.pathname+u.search;if(!map.has(key))map.set(key,{...candidate,url:key});}catch{}
+ }
+ return{candidates:[...map.values()].slice(0,MAX_SOURCES),diagnostics};
+}
 function reviewMatch(text,input){
  const id=identity(input),hay=String(text||'').toLowerCase();
  if(id.asin&&hay.includes(id.asin.toLowerCase()))return{status:'exact',score:100,reason:'Exact product identifier appears in the excerpt.'};
