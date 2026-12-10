@@ -12,7 +12,7 @@ const SEARCH_HOSTS=/(^|\.)(google|bing|duckduckgo|search\.yahoo|yahoo)(\.[a-z]{2
 const REVIEW_HOSTS=/(^|\.)(amazon\.[a-z.]+|flipkart\.com|ebay\.[a-z.]+|walmart\.com|reddit\.com|trustpilot\.com|mouthshut\.com)$/i;
 
 const tokens=value=>String(value||'').toLowerCase().replace(/https?:\/\/\S+/g,' ').replace(/[^a-z0-9]+/g,' ').split(/\s+/).filter(x=>x.length>2&&!STOP.has(x)&&!/^\d+$/.test(x));
-function identity(input){
+function searchEngine(raw){try{const u=new URL(raw),h=u.hostname.toLowerCase().replace(/^www\\./,'');return SEARCH_HOSTS.test(h)||/(^|\\.)google\\.[a-z.]+$|(^|\\.)bing\\.[a-z.]+$|(^|\\.)duckduckgo\\.com$|(^|\\.)search\\.yahoo\\.[a-z.]+$/i.test(h)||((/^search\\./i.test(h)||/^www\\.yahoo\\./i.test(h))&&/\\/search|\\/url/i.test(u.pathname));}catch{return true;}}\nfunction identity(input){
  const raw=String(input.primary||'').trim().replace(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/i,'$2');
  let primary=raw,asin='';
  if(/^https?:\/\//i.test(raw)||input.inputType==='link'){
