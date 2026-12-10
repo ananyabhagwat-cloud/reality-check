@@ -7,6 +7,7 @@ const reviewSchema=new Schema({investigation:{type:Schema.Types.ObjectId,ref:'In
 reviewSchema.index({investigation:1,url:1,text:1});
 reviewSchema.index({investigation:1,dedupeKey:1},{sparse:true});
 const reportSchema=new Schema({investigation:{type:Schema.Types.ObjectId,ref:'Investigation',index:true},version:Number,summary:String,overallAssessment:String,findings:[Schema.Types.Mixed],claimChecks:[Schema.Types.Mixed],unknowns:[String],limitations:[String],sourceIds:[{type:Schema.Types.ObjectId,ref:'Source'}],reviewSummary:Schema.Types.Mixed,productDetails:Schema.Types.Mixed,priceComparison:[Schema.Types.Mixed]},{timestamps:true});
+const productMemorySchema=new Schema({identityKey:{type:String,unique:true,index:true,required:true},brand:String,productName:String,identifiers:Schema.Types.Mixed,productDetails:Schema.Types.Mixed,sourceHistory:[Schema.Types.Mixed],priceHistory:[Schema.Types.Mixed],investigationIds:[{type:Schema.Types.ObjectId,ref:'Investigation'}],lastInvestigatedAt:Date},{timestamps:true});
 const jobSchema=new Schema({investigation:{type:Schema.Types.ObjectId,ref:'Investigation'},stage:String,status:String,attempts:Number,error:String},{timestamps:true});
 export const User=models.User||model('User',userSchema);
 export const Investigation=models.Investigation||model('Investigation',investigationSchema);
@@ -14,3 +15,4 @@ export const Source=models.Source||model('Source',sourceSchema);
 export const Review=models.Review||model('Review',reviewSchema);
 export const Report=models.Report||model('Report',reportSchema);
 export const JobRun=models.JobRun||model('JobRun',jobSchema);
+export const ProductMemory=models.ProductMemory||model('ProductMemory',productMemorySchema);
