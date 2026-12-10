@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse, needsBrowserRendering } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -192,4 +192,10 @@ test('extracts review text from platform-specific review containers',()=>{
 test('does not create platform review records from unrelated or short fragments',()=>{
  const html='<p data-service-review-text-typography>Nice product.</p><p data-service-review-text-typography>I bought a different brand phone and used it for a month. It has a bright screen but the battery is average.</p>';
  assert.deepEqual(extractPlatformReviews(html,'www.trustpilot.com',{inputType:'details',primary:'Milton Duo Dlx steel bottle',brand:'Milton'}),[]);
+});
+
+test('flags JavaScript shells and bot challenges for optional browser rendering',()=>{
+ assert.equal(needsBrowserRendering('<html><head><title>Enable JavaScript</title></head><body>Please enable JavaScript</body></html>'),true);
+ assert.equal(needsBrowserRendering('<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>'),true);
+ assert.equal(needsBrowserRendering('<html><head><title>Milton Duo Dlx Bottle</title></head><body>'+('Milton Duo Dlx bottle product details '.repeat(30))+'</body></html>'),false);
 });
