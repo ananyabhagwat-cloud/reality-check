@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse, needsBrowserRendering } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse, needsBrowserRendering, mergeHistory } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -199,4 +199,18 @@ test('flags JavaScript shells and bot challenges for optional browser rendering'
  assert.equal(needsBrowserRendering('<html><head><title>Enable JavaScript</title></head><body>Please enable JavaScript</body></html>'),true);
  assert.equal(needsBrowserRendering('<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>'),true);
  assert.equal(needsBrowserRendering('<html><head><title>Milton Duo Dlx Bottle</title></head><body>'+('Milton Duo Dlx bottle product details '.repeat(30))+'</body></html>'),false);
+});
+
+test('merges product review and claim history by stable keys and keeps latest observations',()=>{
+ const old=[{historyKey:'review-1',excerpt:'Older text',lastSeenAt:'2026-01-01T00:00:00.000Z'},{historyKey:'claim-1',claim:'Capacity is 750 ml',lastSeenAt:'2026-01-01T00:00:00.000Z'}];
+ const incoming=[{historyKey:'review-1',excerpt:'Updated text',lastSeenAt:'2026-02-01T00:00:00.000Z'},{historyKey:'review-2',excerpt:'Second review',lastSeenAt:'2026-02-01T00:00:00.000Z'}];
+ const merged=mergeHistory(old,incoming,10);
+ assert.equal(merged.length,3);
+ assert.equal(merged.find(x=>x.historyKey==='review-1').excerpt,'Updated text');
+ assert.equal(merged.find(x=>x.historyKey==='review-2').excerpt,'Second review');
+});
+test('bounds stored product history to the newest entries',()=>{
+ const rows=Array.from({length:8},(_,i)=>({historyKey:String(i),lastSeenAt:new Date(2026,0,i+1)}));
+ const merged=mergeHistory([],rows,3);
+ assert.deepEqual(merged.map(x=>x.historyKey),['5','6','7']);
 });
