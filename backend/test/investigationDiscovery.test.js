@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, validateAnalysisResponse } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -155,4 +155,18 @@ test('ignores short or unrelated structured review content',()=>{
  const html='<script type="application/ld+json">'+JSON.stringify({'@type':'Product',review:[{'@type':'Review',reviewBody:'Nice product.'},{'@type':'Review',reviewBody:'I bought a different brand phone and used it for a month. It has a bright screen but the battery is average.'}]})+'</script>';
  const rows=extractStructuredReviews(html,'Product reviews',{inputType:'details',primary:'Milton Duo Dlx steel bottle',brand:'Milton'});
  assert.equal(rows.length,0);
+});
+
+test('validates and bounds Ollama report fields before persistence',()=>{
+ const result=validateAnalysisResponse({summary:'  Evidence summary  ',overallAssessment:'High risk',findings:[{area:'Durability',claim:'The lid may leak',sourceIds:['abc'],severity:'high'}],unknowns:['Unknown'],limitations:['Limited sample'],reviewSummary:{summary:'Small sample'},claimChecks:[{claim:'Leakproof'}],extra:'ignored'});
+ assert.equal(result.summary,'Evidence summary');
+ assert.equal(result.findings.length,1);
+ assert.deepEqual(result.findings[0].sourceIds,['abc']);
+ assert.deepEqual(result.reviewSummary,{summary:'Small sample'});
+ assert.equal(result.claimChecks.length,1);
+ assert.equal(Object.hasOwn(result,'extra'),false);
+});
+test('rejects non-object Ollama responses',()=>{
+ assert.throws(()=>validateAnalysisResponse(null),/JSON object/);
+ assert.throws(()=>validateAnalysisResponse([]),/JSON object/);
 });
