@@ -284,7 +284,7 @@ export async function runInvestigation(id) {
         publisher:host,platform:platformFor(host),category:categoryFor(host),discoveredAt:new Date(),
         fetchStatus:'discovered',snippet:`Discovered through ${candidate.discoveryProvider||'submitted URL'}; search query: ${candidate.query||'User supplied URL'}`
       });
-      if(!SEARCH_HOSTS.test(host)) audit.push({source,candidate}); seen.add(candidate.url);
+      if(!isSearchEngineUrl(candidate.url)) audit.push({source,candidate}); seen.add(candidate.url);
     }
     await step('Opening sources and checking whether each is actually about this product',28);
     for(const item of audit) {
