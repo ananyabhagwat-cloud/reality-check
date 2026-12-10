@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -98,4 +98,15 @@ test('mapLimit preserves result order while respecting concurrency bound',async(
  });
  assert.deepEqual(results,[2,4,6,8,10,12]);
  assert.equal(maxActive,2);
+});
+
+test('downgrades unsupported manufacturer and independent claims',()=>{
+ const sources=[{id:'one',url:'https://random-review-site.example/page',text:'A claim about capacity'}];
+ const claims=normalizeClaimChecks([{claim:'Keeps water cold for 24 hours',status:'manufacturer-stated',sourceIds:['one']},{claim:'Leak proof',status:'independently-supported',sourceIds:['one']},{claim:'Made from steel',status:'supported',sourceIds:['missing']}],sources,'Milton');
+ assert.deepEqual(claims.map(x=>x.status),['unverified','unverified','unverified']);
+});
+test('allows independent claim support only across distinct source hosts',()=>{
+ const sources=[{id:'one',url:'https://review-a.example/item'},{id:'two',url:'https://review-b.example/item'}];
+ const claims=normalizeClaimChecks([{claim:'Capacity is 750 ml',status:'independently-supported',sourceIds:['one','two']}],sources,'Milton');
+ assert.equal(claims[0].status,'independently-supported');
 });
