@@ -181,7 +181,7 @@ function productMemoryKey(input){
 async function persistProductMemory(input,listingDetails,sources,investigationId){
  const identityKey=productMemoryKey({...input,productDetails:listingDetails});
  const sourceHistory=sources.map(s=>({url:s.url||s.canonicalUrl,title:s.title||'',platform:s.platform||'',fetchStatus:s.fetchStatus||'',lastSeenAt:new Date()})).filter(s=>s.url);
- const priceHistory=sources.flatMap(s=>(s.priceEvidence||[]).map(p=>({...p,sourceUrl:s.url||s.canonicalUrl,platform:s.platform||'',observedAt:new Date(),sourceInvestigationId:String(investigationId)})));
+ const priceHistory=sources.filter(s=>s.fetchStatus==='retrieved').flatMap(s=>(s.priceEvidence||[]).map(p=>({...p,sourceUrl:s.url||s.canonicalUrl,platform:s.platform||'',observedAt:new Date(),sourceInvestigationId:String(investigationId)})));
  await ProductMemory.updateOne({identityKey},{$set:{brand:String(listingDetails?.brand||input.brand||''),productName:String(listingDetails?.productName||input.productName||''),identifiers:{model:listingDetails?.model||'',sku:listingDetails?.sku||'',gtin:listingDetails?.gtin||''},productDetails:listingDetails||{},lastInvestigatedAt:new Date()},$addToSet:{investigationIds:investigationId},$push:{sourceHistory:{$each:sourceHistory,$slice:-300},priceHistory:{$each:priceHistory,$slice:-500}}},{upsert:true});
  return identityKey;
 }
@@ -219,7 +219,7 @@ export async function runInvestigation(id){
   const resolvedInput={...investigation.input,productName:listingDetails?.productName||investigation.input.productName||'',brand:listingDetails?.brand||investigation.input.brand||''};
   const idn=identity(resolvedInput);
   if(!idn.searchName&&!idn.asin)throw Error('Product identity is unresolved. Please provide the exact product name and brand.');
-  const memoryKey=productMemoryKey({...resolvedInput,productName:listingDetails?.productName||resolvedInput.productName}),memory=await ProductMemory.findOne({identityKey:memoryKey}).lean();\n  const found=await discover(resolvedInput),memoryCandidates=(memory?.sourceHistory||[]).slice(-12).map(s=>({url:s.url,title:s.title,discoveryProvider:'Product memory',query:'Previously retrieved product source'})).filter(s=>s.url),candidates=[...found.candidates,...memoryCandidates];
+  const memoryKey=productMemoryKey({...resolvedInput,productName:listingDetails?.productName||resolvedInput.productName,productDetails:listingDetails}),memory=await ProductMemory.findOne({identityKey:memoryKey}).lean();\n  const found=await discover(resolvedInput),memoryCandidates=(memory?.sourceHistory||[]).slice(-12).map(s=>({url:s.url,title:s.title,discoveryProvider:'Product memory',query:'Previously retrieved product source'})).filter(s=>s.url),candidates=[...found.candidates,...memoryCandidates];
   if(listingPage)candidates.unshift({url:listingPage.url,title:listingDetails.title||listingDetails.productName,discoveryProvider:'User submitted listing',query:'Original listing'});
   if(investigation.inputType==='link'&&idn.asin)candidates.unshift({url:'https://www.amazon.in/product-reviews/'+idn.asin+'/?reviewerType=all_reviews',title:'Amazon customer reviews for ASIN '+idn.asin,discoveryProvider:'Amazon review URL',query:'Exact ASIN review page'});
   const old=await Source.find({investigation:id}),oldByUrl=new Map(old.map(s=>[s.canonicalUrl||s.url,s])),audit=[];
