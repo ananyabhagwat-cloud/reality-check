@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -87,4 +87,15 @@ test('only exact product variants are marked comparable in price comparison',()=
  assert.equal(prices[0].comparable,true);
  assert.equal(prices[1].identityStatus,'uncertain');
  assert.equal(prices[1].comparable,false);
+});
+
+test('mapLimit preserves result order while respecting concurrency bound',async()=>{
+ let active=0,maxActive=0;
+ const results=await mapLimit([1,2,3,4,5,6],2,async value=>{
+  active++;maxActive=Math.max(maxActive,active);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  active--;return value*2;
+ });
+ assert.deepEqual(results,[2,4,6,8,10,12]);
+ assert.equal(maxActive,2);
 });
