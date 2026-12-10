@@ -255,6 +255,8 @@ export async function runInvestigation(id) {
       let submittedUrl=investigation.input.primary;
       try { const parsed=new URL(submittedUrl); if(/(^|\\.)amazon\\./i.test(parsed.hostname)) { parsed.search=''; parsed.hash=''; submittedUrl=parsed.toString(); } } catch {}
       submitted.push({url:submittedUrl,title:'User-submitted product listing',discoveryProvider:'User submitted',query:'User-supplied URL'});
+      const asin = productIdentity(investigation.input).asin;
+      if (asin) submitted.push({url:`https://www.amazon.in/product-reviews/${asin}/?reviewerType=all_reviews`,title:'Amazon customer reviews for submitted ASIN',discoveryProvider:'Amazon review page',query:'Customer reviews for exact ASIN'});
     }
     const candidates=[...submitted,...await discover(investigation.input)];
     const terms=productTerms(investigation.input);
@@ -281,7 +283,7 @@ export async function runInvestigation(id) {
         const title=titleFromHtml(fetched.html)||item.candidate.title||'Untitled public page';
         const host=new URL(fetched.url).hostname;
         const submittedUrl=item.candidate.discoveryProvider==='User submitted';
-        if(!isRelevant(`${title} ${body.slice(0,7000)}`,investigation.input)) {
+        if(!isRelevant(`${item.candidate.url} ${title} ${body.slice(0,7000)}`,investigation.input)) {
           item.source.fetchStatus='excluded';
           item.source.accessError='Excluded from evidence: the retrieved page did not contain enough matching product identifiers.';
           item.source.title=title; item.source.publisher=host; item.source.snippet='Page retrieved but excluded because product relevance could not be established.';
@@ -328,7 +330,7 @@ export async function runInvestigation(id) {
     await step('Building report with evidence links, unknowns and source audit',91);
     await Report.create({
       investigation:id,version:(await Report.countDocuments({investigation:id}))+1,
-      summary:String(analysis.summary||'Evidence review completed. Read the findings and unknowns before making a decision.'),
+      summary:typeof analysis.summary==='string' ? analysis.summary : (analysis.summary && typeof analysis.summary==='object' ? String(analysis.summary.text||analysis.summary.summary||analysis.summary.message||'Evidence review completed. Read the findings and unknowns before making a decision.') : 'Evidence review completed. Read the findings and unknowns before making a decision.'),
       overallAssessment:findings.length?String(analysis.overallAssessment||'Inconclusive'):'Inconclusive',
       findings,unknowns:Array.isArray(analysis.unknowns)?analysis.unknowns:[],
       limitations:[...(Array.isArray(analysis.limitations)?analysis.limitations:[]),...limitations],
