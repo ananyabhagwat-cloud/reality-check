@@ -2,9 +2,9 @@ name: Build and validate
 
 on:
   push:
-    branches: ["main", "feature/**"]
+    branches: ["main", "feature/**", "rebuild/**"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "feature/**"]
 
 jobs:
   frontend:
@@ -37,3 +37,4 @@ jobs:
       - run: node --check src/app.js
       - run: node --check src/models.js
       - run: node --check src/services/investigationWorker.js
+      - run: npm test
