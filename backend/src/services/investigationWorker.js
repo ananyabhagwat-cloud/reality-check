@@ -196,6 +196,27 @@ function reviewDedupeKey(text){
  const normalized=String(text||'').toLowerCase().replaceAll('https://',' ').replaceAll('http://',' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).join(' ');
  return createHash('sha256').update(normalized).digest('hex');
 }
+function htmlFragmentText(fragment=''){return cleanText(fragment.replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ')).replace(/\\s+/g,' ').trim();}
+function extractPlatformReviews(html='',host='',input={}){
+ const h=host.toLowerCase(),platformName=platform(h),rows=[],seen=new Set();
+ const patterns=[];
+ if(/amazon\\./.test(h))patterns.push({re:/<[^>]+data-hook=["']review["'][^>]*>([\\s\\S]*?)(?=<[^>]+data-hook=["']review["']|$)/gi,verified:/verified purchase/i});
+ if(/flipkart\\.com/.test(h))patterns.push({re:/<div[^>]+class=["'][^"']*(?:t-ZTKy|_27M-vq|_6K-7Co)[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/gi});
+ if(/reddit\\.com/.test(h))patterns.push({re:/<(?:shreddit-comment|div)[^>]+(?:data-testid=["']comment["']|slot=["']comment["'])[^>]*>([\\s\\S]*?)(?=<shreddit-comment|<div[^>]+data-testid=["']comment["']|$)/gi});
+ if(/trustpilot\\.com/.test(h))patterns.push({re:/<[^>]+data-service-review-text-typography[^>]*>([\\s\\S]*?)<\\/[^>]+>/gi});
+ if(/mouthshut\\.com/.test(h))patterns.push({re:/<(?:div|p)[^>]+class=["'][^"']*(?:review-content|review-body|reviewText|review-desc)[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:div|p)>/gi});
+ if(/youtube\\.com|youtu\\.be/.test(h))patterns.push({re:/<(?:yt-attributed-string|div)[^>]+(?:id=["']content-text["']|class=["'][^"']*comment-renderer-text[^"']*)[^>]*>([\\s\\S]*?)<\\/(?:yt-attributed-string|div)>/gi});
+ for(const pattern of patterns){let match;while((match=pattern.re.exec(html))&&rows.length<40){
+  const fragment=match[1],text=htmlFragmentText(fragment);if(text.length<80||text.length>1400)continue;
+  const identityResult=reviewMatch(text,input);if(identityResult.status==='excluded')continue;
+  const dedupe=reviewDedupeKey(text);if(seen.has(dedupe))continue;seen.add(dedupe);
+  const ratingMatch=fragment.match(/(?:rating|star-rating)[^>]*>([0-5](?:\\.[0-9])?)/i)||fragment.match(/aria-label=["']([0-5](?:\\.[0-9])?) out of 5/i);
+  const dateMatch=fragment.match(/(?:datePublished|review-date|reviewDate)[^>]*content=["']([^"']+)/i)||fragment.match(/<time[^>]+datetime=["']([^"']+)/i);
+  const verified=pattern.verified&&pattern.verified.test(fragment)?true:null;
+  rows.push({text,rating:ratingMatch?ratingMatch[1]:null,reviewDate:dateMatch&&Number.isFinite(Date.parse(dateMatch[1]))?new Date(dateMatch[1]):null,verifiedPurchase:verified,identity:identityResult,extractionMethod:platformName+' HTML'});
+ }}
+ return rows;
+}
 function reviewLines(body,title,input){const id=identity(input),context=(title+' '+body.slice(0,1800)).toLowerCase();if(!id.terms.some(t=>context.includes(t))&&!id.asin)return[];const pattern=/\b(i|my|we|our)\b.{0,100}\b(bought|ordered|purchased|received|used|tried|owned|returned|replaced)\b|\b(after|since)\s+(using|buying|ordering)\b|\b(stopped working|leaked|broke|broken|durable|poor quality|good quality|worth the money|not worth)\b/i;return[...new Set(body.split(/[\n.!?]+/).map(x=>x.trim()).filter(x=>x.length>=90&&x.length<=650&&pattern.test(x)&&id.terms.some(t=>x.toLowerCase().includes(t))))].slice(0,12);}
 function validateAnalysisResponse(value){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Ollama response must be a JSON object.');
@@ -285,7 +306,7 @@ export async function runInvestigation(id){
   await step('Retrieving candidate pages before judging product relevance',28);
   await mapLimit(audit,4,async item=>{try{const page=await safeFetch(item.candidate.url),body=cleanText(page.html);if(body.length<100)throw Error('Page returned too little readable content.');const title=pageTitle(page.html)||item.candidate.title||'Untitled public page',host=new URL(page.url).hostname,match=relevance((title+' '+page.url+' '+body.slice(0,12000)),resolvedInput);item.source.title=title;item.source.publisher=host;item.source.platform=platform(host);item.source.category=category(host);item.source.url=page.url;item.source.canonicalUrl=page.url;item.source.contentType=page.contentType;item.source.retrievedAt=new Date();item.source.relevanceScore=match.score;item.source.excerpt=body.slice(0,18000);item.source.priceEvidence=extractPagePrices(page.html,page.url);if(!match.accepted){item.source.fetchStatus='excluded';item.source.accessError='Retrieved successfully but excluded: '+match.reason+'. Relevance score '+match.score+'/100.';item.source.snippet=body.slice(0,500);counts.excluded++;}else{item.source.fetchStatus='retrieved';item.source.snippet=body.slice(0,700);item.source.sourceType=REVIEW_HOSTS.test(host)?'marketplace-or-community':'public-page';counts.retrieved++;counts.accepted++;if(REVIEW_HOSTS.test(host)){
  const structured=extractStructuredReviews(page.html,title,resolvedInput);
- const candidates=[...structured,...reviewLines(body,title,resolvedInput).map(text=>({text,rating:null,reviewDate:null,verifiedPurchase:null,identity:reviewMatch(text,resolvedInput)}))];
+ const platformReviews=extractPlatformReviews(page.html,host,resolvedInput);const candidates=[...structured,...platformReviews,...reviewLines(body,title,resolvedInput).map(text=>({text,rating:null,reviewDate:null,verifiedPurchase:null,identity:reviewMatch(text,resolvedInput)}))];
  for(const review of candidates){
   const match=review.identity||reviewMatch(review.text,resolvedInput);
   if(match.status==='excluded')continue;
@@ -315,4 +336,4 @@ export async function runInvestigation(id){
  }catch(error){console.error('[RealityCheck] Investigation failed',{investigationId:String(id),stage:investigation.currentStage,error:error.message});investigation.status='failed';investigation.currentStage='Investigation stopped';investigation.errorMessage=error.message;await investigation.save();job.status='failed';job.error=error.message;await job.save();}
 }
 
-export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, validateAnalysisResponse };
+export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse };
