@@ -67,7 +67,7 @@ function extractPagePrices(html='',url=''){
  };
  const p=metaValue(html,'product:price:amount')||metaValue(html,'og:price:amount'),cur=metaValue(html,'product:price:currency')||metaValue(html,'og:price:currency');
  if(p)add({price:p,priceCurrency:cur,url}, {name:metaValue(html,'og:title')},'structured-meta');
- for(const m of html.matchAll(/<script[^>]+type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)){
+ for(const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
   try{
    const parsed=JSON.parse(m[1].trim()),q=Array.isArray(parsed)?[...parsed]:[parsed];
    while(q.length){
