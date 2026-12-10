@@ -1,10 +1,22 @@
-# REALITY CHECK backend
+# Reality Check API
 
-## Setup (PowerShell)
-1. Install Node.js 20+ and MongoDB Community Server or Atlas.
-2. `cd backend`, then `npm install`.
-3. `Copy-Item .env.example .env` and set a long random JWT_SECRET and MONGODB_URI.
-4. Start MongoDB, then run `npm run dev`.
-5. Check http://localhost:5000/api/health.
+## Local setup
+1. Install Node.js 20+, MongoDB Community Server, and Ollama.
+2. From `backend/`, run `npm install`.
+3. Copy `.env.example` to `.env`; set a random JWT secret (32+ characters) and your MongoDB URI.
+4. Start MongoDB and Ollama. In another terminal run `ollama pull llama3.2:3b`.
+5. Run `npm run dev` and check `http://localhost:5000/api/health`.
+6. Start the frontend with `cd ../frontend && npm install && npm run dev`.
 
-The Vite frontend already proxies /api to port 5000. Configure BRAVE_SEARCH_API_KEY only when ready to enable search. This foundation persists real investigation records and exposes auth/status/report/evidence endpoints. The evidence discovery and AI assessment worker are not yet implemented; the API must not be described as completing a real verification. Never commit .env.
+## Investigation pipeline
+- Discovers candidate pages using DuckDuckGo's public HTML results page (no paid search API key).
+- Fetches readable public HTML/text pages, records unavailable sources, and blocks obvious private/local destinations and unsafe redirects.
+- Sends retrieved page excerpts to the configured Ollama model. Ollama is required; there is no fake or paid-API fallback.
+- Persists source records, findings, unknowns, limitations, job state and report versions in MongoDB.
+
+Search engines and websites may rate-limit automated requests, block bots, render content with JavaScript, or change markup. Some pages will not be retrievable. A source record marked unavailable is not evidence for or against a product. This tool cannot physically authenticate products, inspect images, verify a seller's identity, or guarantee product safety.
+
+## Configuration
+See `.env.example`. `OLLAMA_URL` must be reachable from the backend process. `OLLAMA_MODEL` defaults to `llama3.2:3b`; pull the exact model before starting an investigation. `MAX_SOURCES` defaults to 8.
+
+Never commit `.env`, credentials, database dumps or private user data.

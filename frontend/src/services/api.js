@@ -1,15 +1,17 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
   });
   const type = response.headers.get('content-type') || '';
   const data = type.includes('application/json') ? await response.json() : null;
   if (!response.ok) {
     const err = new Error(data?.error || data?.message || `Request failed (${response.status})`);
-    err.status = response.status; err.data = data; throw err;
+    err.status = response.status;
+    err.data = data;
+    throw err;
   }
   return data;
 }
