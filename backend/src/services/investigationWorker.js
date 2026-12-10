@@ -194,8 +194,22 @@ export async function runInvestigation(id){
   const found=await discover(resolvedInput),candidates=[...found.candidates];
   if(listingPage)candidates.unshift({url:listingPage.url,title:listingDetails.title||listingDetails.productName,discoveryProvider:'User submitted listing',query:'Original listing'});
   if(investigation.inputType==='link'&&idn.asin)candidates.unshift({url:'https://www.amazon.in/product-reviews/'+idn.asin+'/?reviewerType=all_reviews',title:'Amazon customer reviews for ASIN '+idn.asin,discoveryProvider:'Amazon review URL',query:'Exact ASIN review page'});
-  const old=await Source.find({investigation:id}),seen=new Set(old.map(s=>s.canonicalUrl||s.url)),audit=[];
-  for(const c of candidates){if(seen.has(c.url)||searchEngine(c.url))continue;let host;try{host=new URL(c.url).hostname;}catch{continue;}const s=await Source.create({investigation:id,url:c.url,canonicalUrl:c.url,title:c.title||'Discovered public page',publisher:host,platform:platform(host),category:category(host),discoveredAt:new Date(),fetchStatus:'discovered',discoveryProvider:c.discoveryProvider,searchQuery:c.query,snippet:'Discovered via '+c.discoveryProvider+'; candidate is not evidence until its page is retrieved and checked.'});audit.push({source:s,candidate:c});seen.add(c.url);}
+  const old=await Source.find({investigation:id}),oldByUrl=new Map(old.map(s=>[s.canonicalUrl||s.url,s])),audit=[];
+  for(const candidate of candidates){
+   if(searchEngine(candidate.url))continue;
+   let host;try{host=new URL(candidate.url).hostname;}catch{continue;}
+   const existing=oldByUrl.get(candidate.url);
+   if(existing){
+    const age=Date.now()-new Date(existing.retrievedAt||existing.updatedAt||existing.createdAt||0).getTime();
+    const ttl=existing.fetchStatus==='retrieved'?6*60*60*1000:existing.fetchStatus==='excluded'?24*60*60*1000:0;
+    if(ttl&&age>=0&&age<ttl)continue;
+    existing.fetchStatus='discovered';existing.accessError=null;existing.discoveryProvider=candidate.discoveryProvider;existing.searchQuery=candidate.query;await existing.save();
+    audit.push({source:existing,candidate});
+   }else{
+    const source=await Source.create({investigation:id,url:candidate.url,canonicalUrl:candidate.url,title:candidate.title||'Discovered public page',publisher:host,platform:platform(host),category:category(host),discoveredAt:new Date(),fetchStatus:'discovered',discoveryProvider:candidate.discoveryProvider,searchQuery:candidate.query,snippet:'Discovered via '+candidate.discoveryProvider+'; candidate is not evidence until its page is retrieved and checked.'});
+    audit.push({source,candidate});oldByUrl.set(candidate.url,source);
+   }
+  }
   counts.discovered=old.length+audit.length;
   await step('Retrieving candidate pages before judging product relevance',28);
   await mapLimit(audit,4,async item=>{try{const page=await safeFetch(item.candidate.url),body=cleanText(page.html);if(body.length<100)throw Error('Page returned too little readable content.');const title=pageTitle(page.html)||item.candidate.title||'Untitled public page',host=new URL(page.url).hostname,match=relevance((title+' '+page.url+' '+body.slice(0,12000)),resolvedInput);item.source.title=title;item.source.publisher=host;item.source.platform=platform(host);item.source.category=category(host);item.source.url=page.url;item.source.canonicalUrl=page.url;item.source.contentType=page.contentType;item.source.retrievedAt=new Date();item.source.relevanceScore=match.score;item.source.excerpt=body.slice(0,18000);item.source.priceEvidence=extractPagePrices(page.html,page.url);if(!match.accepted){item.source.fetchStatus='excluded';item.source.accessError='Retrieved successfully but excluded: '+match.reason+'. Relevance score '+match.score+'/100.';item.source.snippet=body.slice(0,500);counts.excluded++;}else{item.source.fetchStatus='retrieved';item.source.snippet=body.slice(0,700);item.source.sourceType=REVIEW_HOSTS.test(host)?'marketplace-or-community':'public-page';counts.retrieved++;counts.accepted++;if(REVIEW_HOSTS.test(host)){for(const text of reviewLines(body,title,resolvedInput)){
