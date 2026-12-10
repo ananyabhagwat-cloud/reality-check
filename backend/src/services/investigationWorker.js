@@ -22,11 +22,10 @@ function identity(input){
  const distinctive=[...new Set([...brand,...name,...note])].filter(x=>!/^b0[a-z0-9]{8}$/.test(x));
  return {asin,brand,name,terms:distinctive,searchName:[input.brand,primary].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()};
 }
-function metaValue(html, key){
- const safe=key.replace(/[.*+?^\${}()|[\]\\]/g,'\\$&');
- const re1=new RegExp('<meta[^>]+(?:property|name)=["\\']'+safe+'["\\'][^>]+content=["\\']([^"\\']*)["\\'][^>]*>','i');
- const re2=new RegExp('<meta[^>]+content=["\\']([^"\\']*)["\\'][^>]+(?:property|name)=["\\']'+safe+'["\\'][^>]*>','i');
- return decode((html.match(re1)||html.match(re2)||[])[1]||'').trim();
+function metaValue(html,key){
+ const tags=html.match(/<meta\b[^>]*>/gi)||[];
+ for(const tag of tags){const attrs={};for(const m of tag.matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/gi))attrs[m[1].toLowerCase()]=decode(m[3]);if((attrs.property===key||attrs.name===key)&&attrs.content)return attrs.content.trim();}
+ return '';
 }
 function extractListingDetails(html='',url='',input={}){
  const title=pageTitle(html),h1=decode((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)||[])[1]||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
