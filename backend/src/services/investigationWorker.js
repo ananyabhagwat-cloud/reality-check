@@ -277,7 +277,7 @@ export async function runInvestigation(id) {
         const title=titleFromHtml(fetched.html)||item.candidate.title||'Untitled public page';
         const host=new URL(fetched.url).hostname;
         const submittedUrl=item.candidate.discoveryProvider==='User submitted';
-        if(!isRelevant(`${title} ${body.slice(0,7000)} ${item.candidate.url}`,investigation.input)) {
+        if(!isRelevant(`${title} ${body.slice(0,7000)}`,investigation.input)) {
           item.source.fetchStatus='excluded';
           item.source.accessError='Excluded from evidence: the retrieved page did not contain enough matching product identifiers.';
           item.source.title=title; item.source.publisher=host; item.source.snippet='Page retrieved but excluded because product relevance could not be established.';
@@ -303,7 +303,7 @@ export async function runInvestigation(id) {
     if(!readable.length) throw new Error('No product-relevant public sources could be retrieved. The source audit is saved. Try a direct product listing link or add the exact brand and model.');
     const sourcePack=readable.map(s=>({id:String(s._id),title:s.title,url:s.url,platform:s.platform,category:s.category,text:(s.excerpt||s.snippet||'').slice(0,4200)}));
     const reviewPack=reviews.map(r=>({id:String(r._id),sourceId:String(r.source),platform:r.platform,text:r.text,rating:r.rating,reviewDate:r.reviewDate,verifiedPurchase:r.verifiedPurchase}));
-    const analysis=await askOllama(JSON.stringify({product:investigation.input,productIdentifiers:terms,sourceEvidence:sourcePack,reviewExcerpts:reviewPack}));
+    const analysis=await askOllama(JSON.stringify({product:investigation.input,productIdentifiers:terms,productASIN:productIdentity(investigation.input).asin,sourceEvidence:sourcePack,reviewExcerpts:reviewPack}));
     const validIds=new Set(sourcePack.map(s=>s.id));
     const findings=Array.isArray(analysis.findings)?analysis.findings.map(f=>({
       ...f,
