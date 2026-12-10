@@ -228,7 +228,7 @@ export async function runInvestigation(id) {
       const source=await Source.create({
         investigation:id,url:candidate.url,canonicalUrl:candidate.url,title:candidate.title||'Discovered public page',
         publisher:host,platform:platformFor(host),category:categoryFor(host),discoveredAt:new Date(),
-        fetchStatus:SEARCH_HOSTS.test(host)?'unavailable':'discovered',accessError:SEARCH_HOSTS.test(host)?'Excluded: a search-results page is not a product listing or independent evidence.':undefined,snippet:`Discovered through ${candidate.discoveryProvider||'submitted URL'}; search query: ${candidate.query||'User supplied URL'}`
+        fetchStatus:SEARCH_HOSTS.test(host)?'excluded':'discovered',accessError:SEARCH_HOSTS.test(host)?'Excluded: a search-results page is not a product listing or independent evidence.':undefined,snippet:`Discovered through ${candidate.discoveryProvider||'submitted URL'}; search query: ${candidate.query||'User supplied URL'}`
       });
       if(!SEARCH_HOSTS.test(host)) audit.push({source,candidate}); seen.add(candidate.url);
     }
@@ -242,7 +242,7 @@ export async function runInvestigation(id) {
         const host=new URL(fetched.url).hostname;
         const submittedUrl=item.candidate.discoveryProvider==='User submitted';
         if(!isRelevant(`${title} ${body.slice(0,7000)}`,terms,investigation.input.brand)) {
-          item.source.fetchStatus='unavailable';
+          item.source.fetchStatus='excluded';
           item.source.accessError='Excluded from evidence: the retrieved page did not contain enough matching product identifiers.';
           item.source.title=title; item.source.publisher=host; item.source.snippet='Page retrieved but excluded because product relevance could not be established.';
           await item.source.save(); continue;
@@ -275,7 +275,7 @@ export async function runInvestigation(id) {
       confidence:['low','medium','high'].includes(String(f.confidence).toLowerCase())?String(f.confidence).toLowerCase():'low',
       sourceIds:(Array.isArray(f.sourceIds)?f.sourceIds:[]).filter(x=>validIds.has(String(x)))
     })).filter(f=>f.sourceIds.length>0||String(f.status).toLowerCase()==='unverified'):[];
-    const counts={discovered:allSources.length,retrieved:allSources.filter(s=>s.fetchStatus==='retrieved').length,unavailable:allSources.filter(s=>s.fetchStatus==='unavailable').length,failed:allSources.filter(s=>s.fetchStatus==='failed').length};
+    const counts={discovered:allSources.length,retrieved:allSources.filter(s=>s.fetchStatus==='retrieved').length,unavailable:allSources.filter(s=>s.fetchStatus==='unavailable').length,excluded:allSources.filter(s=>s.fetchStatus==='excluded').length,failed:allSources.filter(s=>s.fetchStatus==='failed').length};
     const limitations=[
       'Search coverage depends on public search indexes, regional availability and source access; this is not a complete scan of the internet.',
       'A source is used as evidence only after its retrieved content passes product-relevance checks. Unrelated pages are excluded.',
