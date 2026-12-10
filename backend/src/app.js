@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { User, Investigation, Source, Report, JobRun } from './models.js';
+import { User, Investigation, Source, Review, Report, JobRun } from './models.js';
 import { runInvestigation } from './services/investigationWorker.js';
 
 const app = express();
@@ -29,6 +29,7 @@ app.use(asyncRoute(async(req,_res,next)=>{
   }
   next();
 }));
+const requireAuth=(req,res,next)=>req.user?next():res.status(401).json({error:'Sign in to create and view private investigations.'});
 const cookieOptions=()=>({httpOnly:true,secure:process.env.COOKIE_SECURE==='true',sameSite:'lax',path:'/',maxAge:7*24*60*60*1000});
 const setSession=(res,id)=>res.cookie('rc_token',jwt.sign({sub:id},process.env.JWT_SECRET,{expiresIn:'7d'}),cookieOptions());
 const userDto=u=>({id:u.id,email:u.email,displayName:u.displayName||''});
@@ -60,41 +61,38 @@ const createSchema=z.object({
     notes:z.string().trim().max(2000).optional()
   })
 });
-app.post('/api/investigations',asyncRoute(async(req,res)=>{
+app.post('/api/investigations',requireAuth,asyncRoute(async(req,res)=>{
   const b=createSchema.parse(req.body);
   if(b.inputType==='link') {
     let u;try{u=new URL(b.input.primary)}catch{return res.status(400).json({error:'Enter a valid public HTTP(S) product link.'});}
     if(!['http:','https:'].includes(u.protocol)||u.username||u.password) return res.status(400).json({error:'Only public HTTP(S) links are accepted.'});
   }
-  const i=await Investigation.create({...b,owner:req.user?._id||null,status:'queued',progress:0,currentStage:'Queued for source discovery',steps:[{stage:'Queued for source discovery',progress:0,at:new Date()}]});
+  const i=await Investigation.create({...b,owner:req.user._id,status:'queued',progress:0,currentStage:'Queued for source discovery',steps:[{stage:'Queued for source discovery',progress:0,at:new Date()}]});
   await JobRun.create({investigation:i.id,stage:'source-discovery',status:'queued',attempts:0});
   setImmediate(()=>runInvestigation(i.id).catch(error=>console.error('Investigation worker error:',error.message)));
   res.status(202).json({id:i.id,status:i.status});
 }));
 async function getAccessible(req,id) {
-  if(!mongoose.isValidObjectId(id)) return null;
-  const i=await Investigation.findById(id);
-  if(!i) return null;
-  if(i.owner && String(i.owner)!==String(req.user?._id)) return null;
-  return i;
+  if(!req.user || !mongoose.isValidObjectId(id)) return null;
+  return Investigation.findOne({_id:id,owner:req.user._id});
 }
-app.get('/api/investigations',asyncRoute(async(req,res)=>{
-  const filter=req.user?{owner:req.user._id}:{owner:null};
-  const investigations=await Investigation.find(filter).select('-input.notes').sort({createdAt:-1}).limit(100);
+app.get('/api/investigations',requireAuth,asyncRoute(async(req,res)=>{
+  const investigations=await Investigation.find({owner:req.user._id}).select('-input.notes').sort({createdAt:-1}).limit(100);
   res.json({investigations});
 }));
-app.get('/api/investigations/:id/status',asyncRoute(async(req,res)=>{
+app.get('/api/investigations/:id/status',requireAuth,asyncRoute(async(req,res)=>{
   const i=await getAccessible(req,req.params.id);if(!i)return res.status(404).json({error:'Investigation not found'});
   res.json({id:i.id,status:i.status,progress:i.progress,currentStage:i.currentStage,steps:i.steps||[],errorMessage:i.errorMessage||null,sourceCount:await Source.countDocuments({investigation:i.id})});
 }));
-app.get('/api/investigations/:id/report',asyncRoute(async(req,res)=>{
+app.get('/api/investigations/:id/report',requireAuth,asyncRoute(async(req,res)=>{
   const i=await getAccessible(req,req.params.id);if(!i)return res.status(404).json({error:'Investigation not found'});
   const report=await Report.findOne({investigation:i.id}).sort({version:-1}).populate('sourceIds','title url publisher snippet fetchStatus retrievedAt');
   res.json({report});
 }));
-app.get('/api/investigations/:id/evidence',asyncRoute(async(req,res)=>{
+app.get('/api/investigations/:id/evidence',requireAuth,asyncRoute(async(req,res)=>{
   const i=await getAccessible(req,req.params.id);if(!i)return res.status(404).json({error:'Investigation not found'});
-  res.json({sources:await Source.find({investigation:i.id}).sort({createdAt:1})});
+  const [sources,reviews]=await Promise.all([Source.find({investigation:i.id}).sort({createdAt:1}),Review.find({investigation:i.id}).sort({createdAt:1}).limit(200)]);
+  res.json({sources,reviews});
 }));
 app.use((err,_req,res,_next)=>{
   if(err instanceof z.ZodError)return res.status(400).json({error:'Please check the information you entered.',details:err.issues.map(x=>({field:x.path.join('.'),message:x.message}))});

@@ -581,3 +581,14 @@ textarea.input {
     animation: none;
   }
 }
+
+
+/* Subtle interaction polish */
+.btn{transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s ease,background-color .22s ease,border-color .22s ease}
+.btn:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 12px 24px -14px rgba(38,28,68,.42)}
+.btn:not(:disabled):active{transform:translateY(0) scale(.985)}
+.card{transition:transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s ease,border-color .28s ease}
+.card:hover{border-color:rgba(159,140,213,.55);box-shadow:0 22px 48px -34px rgba(38,28,68,.38)}
+.input{transition:border-color .2s ease,box-shadow .2s ease}
+.input:focus{border-color:#9b85dc;box-shadow:0 0 0 4px rgba(185,164,255,.17);outline:0}
+@media(prefers-reduced-motion:reduce){.btn,.card,.input{transition:none!important}.btn:not(:disabled):hover,.btn:not(:disabled):active,.card:hover{transform:none!important}}
