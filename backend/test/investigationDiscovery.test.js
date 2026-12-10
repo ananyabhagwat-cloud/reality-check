@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -32,4 +32,30 @@ test('extracts destination URL from DuckDuckGo redirect',()=>{
 test('parses Bing RSS destination links',()=>{
  const xml='<rss><channel><item><title>Product discussion</title><link>https://www.reddit.com/r/example/comments/123</link></item></channel></rss>';
  assert.equal(bingLinks(xml)[0]?.url,'https://www.reddit.com/r/example/comments/123');
+});
+
+
+test('does not treat opaque listing path IDs as product identity',()=>{
+ const id=identity({inputType:'link',primary:'https://shop.example/product/dCqJUpQ7zSFxdjs6l'});
+ assert.equal(id.searchName,'');
+ assert.equal(id.terms.includes('dcqjupq7zsfxdjs6l'),false);
+});
+test('uses a resolved listing title for an opaque product URL',()=>{
+ const id=identity({inputType:'link',primary:'https://shop.example/product/dCqJUpQ7zSFxdjs6l',productName:'Milton Duo Dlx 750 ml Steel Bottle',brand:'Milton'});
+ assert.match(id.searchName,/Milton Duo Dlx 750 ml Steel Bottle/);
+ assert.equal(id.terms.includes('dcqjupq7zsfxdjs6l'),false);
+});
+test('extracts product title, brand, model and offer from JSON-LD',()=>{
+ const html='<title>Milton listing</title><script type="application/ld+json">'+JSON.stringify({'@context':'https://schema.org','@type':'Product',name:'Milton Duo Dlx 750 ml Bottle',brand:{'@type':'Brand',name:'Milton'},model:'Duo Dlx',sku:'MD750',offers:{'@type':'Offer',price:'799',priceCurrency:'INR'}})+'</script>';
+ const d=extractListingDetails(html,'https://shop.example/product/opaque',{});
+ assert.equal(d.productName,'Milton Duo Dlx 750 ml Bottle');
+ assert.equal(d.brand,'Milton');
+ assert.equal(d.model,'Duo Dlx');
+ assert.equal(d.offers[0].price,799);
+});
+test('extracts structured listing price without guessing plain-text prices',()=>{
+ const html='<meta property="product:price:amount" content="799"><meta property="product:price:currency" content="INR">';
+ const prices=extractPagePrices(html,'https://shop.example/product/123');
+ assert.deepEqual(prices.map(p=>[p.amount,p.currency]),[[799,'INR']]);
+ assert.deepEqual(extractPagePrices('<p>Only 499 today</p>','https://shop.example'),[]);
 });
