@@ -10,7 +10,7 @@ const TIMEOUT=15000;
 const UA='Mozilla/5.0 (compatible; RealityCheckResearch/4.0)';
 const STOP=new Set(['the','and','for','with','from','this','that','product','reviews','review','buy','best','price','online','india','official','new','pcs','piece','pack','of','in','on','a','an','to','by','is','are','it','or','at','site','com','www','brand']);
 const SEARCH_HOSTS=/(^|\.)(google|bing|duckduckgo|search\.yahoo|yahoo)(\.[a-z]{2,3}){1,3}$/i;
-const REVIEW_HOSTS=/(^|\.)(amazon\.[a-z.]+|flipkart\.com|ebay\.[a-z.]+|walmart\.com|reddit\.com|trustpilot\.com|mouthshut\.com)$/i;
+const REVIEW_HOSTS=/(^|\.)(amazon\.[a-z.]+|flipkart\.com|ebay\.[a-z.]+|walmart\.com|reddit\.com|trustpilot\.com|mouthshut\.com|youtube\.com|youtu\.be)$/i;
 
 const tokens=value=>String(value||'').toLowerCase().replace(/https?:\/\/\S+/g,' ').replace(/[^a-z0-9]+/g,' ').split(/\s+/).filter(x=>x.length>2&&!STOP.has(x)&&!/^\d+$/.test(x));
 function privateIp(ip){if(net.isIPv4(ip)){const[a,b]=ip.split('.').map(Number);return a===0||a===10||a===127||a>=224||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127);}if(net.isIPv6(ip)){const x=ip.toLowerCase();return x==='::'||x==='::1'||x.startsWith('fc')||x.startsWith('fd')||x.startsWith('fe8')||x.startsWith('fe9')||x.startsWith('fea')||x.startsWith('feb')||x.startsWith('::ffff:127.')||x.startsWith('::ffff:10.');}return true;}
