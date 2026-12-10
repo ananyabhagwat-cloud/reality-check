@@ -9,7 +9,19 @@ const TIMEOUT_MS = 14000;
 const SEARCH_UA = 'Mozilla/5.0 (compatible; RealityCheckResearch/3.0)';
 
 const STOP_WORDS = new Set(['the','and','for','with','from','this','that','product','reviews','review','buy','best','price','online','india','official','new','ml','pcs','piece','pack','of','in','on','a','an','to','by','is','are','it','or','at','site','com','www']);
-const SEARCH_HOSTS = /(^|\.)(google|bing|duckduckgo|search\.yahoo|yahoo)\.(com|co\.in|in)$/i;
+const SEARCH_HOSTS = /(^|\.)(google|bing|duckduckgo|search\.yahoo|yahoo)(\.[a-z]{2,3}){1,3}$/i;
+function isSearchEngineUrl(raw) {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    return SEARCH_HOSTS.test(host) ||
+      /(^|\.)google\.[a-z.]+$/i.test(host) ||
+      /(^|\.)bing\.[a-z.]+$/i.test(host) ||
+      /(^|\.)duckduckgo\.com$/i.test(host) ||
+      /(^|\.)search\.yahoo\.[a-z.]+$/i.test(host) ||
+      (/(^|\.)yahoo\.[a-z.]+$/i.test(host) && /^(\/search|\/url)/i.test(url.pathname));
+  } catch { return true; }
+}
 const REVIEW_HOSTS = /(^|\.)(amazon\.[a-z.]+|flipkart\.com|ebay\.[a-z.]+|walmart\.com|aliexpress\.com|reddit\.com|trustpilot\.com|mouthshut\.com)$/i;
 
 function tokens(value = '') {
@@ -201,7 +213,7 @@ async function discover(input) {
         const found=await searchProvider(provider,query);
         for(const item of found) {
           let host=''; try { host=new URL(item.url).hostname; } catch {}
-          if(!host || SEARCH_HOSTS.test(host)) continue;
+          if(!host || isSearchEngineUrl(item.url)) continue;
           if(!isRelevant(`${item.title} ${item.url}`,input)) continue;
           all.push({...item,discoveryProvider:provider,query});
         }
@@ -266,11 +278,11 @@ export async function runInvestigation(id) {
     for(const candidate of candidates) {
       if(seen.has(candidate.url)) continue;
       let host='Unknown'; try { host=new URL(candidate.url).hostname; } catch {}
-      if(SEARCH_HOSTS.test(host)) continue;
+      if(isSearchEngineUrl(candidate.url)) continue;
       const source=await Source.create({
         investigation:id,url:candidate.url,canonicalUrl:candidate.url,title:candidate.title||'Discovered public page',
         publisher:host,platform:platformFor(host),category:categoryFor(host),discoveredAt:new Date(),
-        fetchStatus:SEARCH_HOSTS.test(host)?'excluded':'discovered',accessError:SEARCH_HOSTS.test(host)?'Excluded: a search-results page is not a product listing or independent evidence.':undefined,snippet:`Discovered through ${candidate.discoveryProvider||'submitted URL'}; search query: ${candidate.query||'User supplied URL'}`
+        fetchStatus:'discovered',snippet:`Discovered through ${candidate.discoveryProvider||'submitted URL'}; search query: ${candidate.query||'User supplied URL'}`
       });
       if(!SEARCH_HOSTS.test(host)) audit.push({source,candidate}); seen.add(candidate.url);
     }
@@ -303,10 +315,21 @@ export async function runInvestigation(id) {
         item.source.fetchStatus='unavailable'; item.source.accessError=error.message; item.source.snippet=error.message; await item.source.save();
       }
     }
+    // Reclassify legacy search-engine pages already stored by earlier worker versions.
+    const storedSources=await Source.find({investigation:id});
+    for (const stored of storedSources) {
+      if (isSearchEngineUrl(stored.url || stored.canonicalUrl || '')) {
+        stored.fetchStatus='excluded';
+        stored.accessError='Excluded: search-engine result pages are discovery tools, not product evidence.';
+        stored.excerpt='';
+        stored.snippet='Search result page excluded; only independent product pages can support findings.';
+        await stored.save();
+      }
+    }
     const allSources=await Source.find({investigation:id}).sort({createdAt:1});
     const reviews=await Review.find({investigation:id}).limit(100);
     await step('Analysing only product-matched evidence with Ollama',66);
-    const readable=allSources.filter(s=>s.fetchStatus==='retrieved'||s.fetchStatus==='partial');
+    const readable=allSources.filter(s=>(s.fetchStatus==='retrieved'||s.fetchStatus==='partial') && !isSearchEngineUrl(s.url || s.canonicalUrl || ''));
     if(!readable.length) throw new Error('No product-relevant public sources could be retrieved. The source audit is saved. Try a direct product listing link or add the exact brand and model.');
     const sourcePack=readable.map(s=>({id:String(s._id),title:s.title,url:s.url,platform:s.platform,category:s.category,text:(s.excerpt||s.snippet||'').slice(0,4200)}));
     const reviewPack=reviews.map(r=>({id:String(r._id),sourceId:String(r.source),platform:r.platform,text:r.text,rating:r.rating,reviewDate:r.reviewDate,verifiedPurchase:r.verifiedPurchase}));
@@ -317,7 +340,7 @@ export async function runInvestigation(id) {
       severity:['critical','high','moderate','low','informational'].includes(String(f.severity).toLowerCase())?String(f.severity).toLowerCase():'moderate',
       confidence:['low','medium','high'].includes(String(f.confidence).toLowerCase())?String(f.confidence).toLowerCase():'low',
       sourceIds:(Array.isArray(f.sourceIds)?f.sourceIds:[]).filter(x=>validIds.has(String(x)))
-    })).filter(f=>f.sourceIds.length>0||String(f.status).toLowerCase()==='unverified'):[];
+    })).filter(f=>f.sourceIds.length>0):[];
     const counts={discovered:allSources.length,retrieved:allSources.filter(s=>s.fetchStatus==='retrieved').length,unavailable:allSources.filter(s=>s.fetchStatus==='unavailable').length,excluded:allSources.filter(s=>s.fetchStatus==='excluded').length,failed:allSources.filter(s=>s.fetchStatus==='failed').length};
     const limitations=[
       'Search coverage depends on public search indexes, regional availability and source access; this is not a complete scan of the internet.',
