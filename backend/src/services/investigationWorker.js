@@ -72,7 +72,7 @@ export async function runInvestigation(id){
    try{listingPage=await safeFetch(investigation.input.primary);listingDetails=extractListingDetails(listingPage.html,listingPage.url,investigation.input);
     if(!listingDetails.productName)throw Error('The listing opened, but its product name could not be extracted. Add the product name and brand in Product details mode.');
     investigation.input.productDetails=listingDetails;investigation.markModified('input');await investigation.save();
-   }catch(e){listingError=e.message;if(!investigation.input.brand&&!investigation.input.notes)throw Error('Could not identify the submitted product listing: '+listingError+'. Please provide the product name and brand instead of searching an opaque URL.');}
+   }catch(e){listingError=e.message;throw Error('Could not identify the submitted product listing: '+listingError+'. Switch to Product details and enter the exact product name and brand; the app will not search an opaque URL ID.');}
   }
   const resolvedInput={...investigation.input,productName:listingDetails?.productName||investigation.input.productName||'',brand:listingDetails?.brand||investigation.input.brand||''};
   const idn=identity(resolvedInput);
