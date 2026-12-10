@@ -293,6 +293,7 @@ export async function runInvestigation(id) {
           }
         }
       } catch(error) {
+        console.warn('[RealityCheck] Source retrieval failed', { url: item.candidate.url, error: error.message });
         item.source.fetchStatus='unavailable'; item.source.accessError=error.message; item.source.snippet=error.message; await item.source.save();
       }
     }
@@ -333,6 +334,7 @@ export async function runInvestigation(id) {
     investigation.status='complete'; investigation.progress=100; investigation.currentStage='Detailed report ready'; await investigation.save();
     job.status='complete'; job.stage='complete'; await job.save();
   } catch(error) {
+    console.error('[RealityCheck] Investigation failed', { investigationId: String(id), stage: investigation.currentStage, error: error.message });
     investigation.status='failed'; investigation.currentStage='Investigation stopped'; investigation.errorMessage=error.message;
     await investigation.save(); job.status='failed'; job.error=error.message; await job.save();
   }
