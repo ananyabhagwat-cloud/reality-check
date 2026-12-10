@@ -11,6 +11,8 @@
 ## Investigation pipeline
 - Discovers candidate pages using DuckDuckGo's public HTML results page (no paid search API key).
 - Fetches readable public HTML/text pages, records unavailable sources, and blocks obvious private/local destinations and unsafe redirects.
+- Extracts review text from JSON-LD and supported platform-specific HTML containers (Amazon, Flipkart, Reddit, Trustpilot, MouthShut and YouTube) when those pages expose the content.
+- Can optionally use a Chromium browser fallback for pages that return almost no readable server-rendered content. The fallback is disabled by default; set `ENABLE_BROWSER_RENDERING=true` and configure `BROWSER_EXECUTABLE_PATH`. The included Dockerfile installs Chromium at `/usr/bin/chromium`.
 - Sends retrieved page excerpts to the configured Ollama model. Ollama is required; there is no fake or paid-API fallback.
 - Persists source records, findings, unknowns, limitations, job state and report versions in MongoDB.
 
@@ -18,5 +20,7 @@ Search engines and websites may rate-limit automated requests, block bots, rende
 
 ## Configuration
 See `.env.example`. `OLLAMA_URL` must be reachable from the backend process. `OLLAMA_MODEL` defaults to `llama3.2:3b`; pull the exact model before starting an investigation. `MAX_SOURCES` defaults to 8.
+
+Browser rendering is best-effort: bot challenges, login walls and platform restrictions can still prevent extraction. The browser route checks public URLs and blocks private/local destinations; image, media and font requests are skipped to reduce bandwidth.
 
 Never commit `.env`, credentials, database dumps or private user data.
