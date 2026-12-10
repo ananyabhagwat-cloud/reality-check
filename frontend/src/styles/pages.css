@@ -131,3 +131,21 @@ details.card summary {
 @keyframes hero-enter{from{opacity:0;transform:translateY(22px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(max-width:760px){.report-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.hm-art{animation:none}.headphone-float{animation-duration:8s}}
 @media(prefers-reduced-motion:reduce){.hm-stage::before,.hm-art,.headphone-float,.headphone-halo,.headphone-orbit,.headphone-shadow{animation:none!important}.hm-float,.hm-bar,.finding-card,.review-card,.source-card{transition:none!important}.hm-float:hover,.finding-card:hover,.review-card:hover,.source-card:hover{transform:none!important}}
+
+
+/* Public information pages */
+.info-page{padding-top:64px;padding-bottom:104px}
+.info-hero{padding:48px 0 28px}
+.how-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.how-step{display:grid;grid-template-columns:76px minmax(0,1fr);gap:18px;align-items:start}
+.how-number{font-size:42px;color:#806bb8;line-height:1}
+.info-cta{border-radius:32px;padding:64px 24px;text-align:center}
+.info-cta .lead{max-width:620px}
+@media(max-width:760px){.info-page{padding-top:40px;padding-bottom:64px}.how-steps{grid-template-columns:minmax(0,1fr)}.how-step{grid-template-columns:52px minmax(0,1fr)}.how-number{font-size:32px}.info-cta{padding:44px 20px}}
+/* Keep the hero headphone artwork geometrically centered in its stage */
+.hm-stage{display:flex;align-items:center;justify-content:center;isolation:isolate}
+.hm-art{position:absolute;inset:0;margin:auto;left:0;bottom:0;transform:none;width:min(600px,58%);height:100%;display:grid;place-items:center;z-index:1;pointer-events:none}
+.hm-art svg{display:block;width:100%;height:auto;max-height:100%;margin:auto}
+.hm-float{z-index:2}
+@media(max-width:1080px){.hm-stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}.hm-art{position:relative;inset:auto;left:auto;bottom:auto;transform:none;width:min(600px,100%);height:auto;min-height:360px;grid-column:1/-1;order:-1;margin:0 auto;display:grid;place-items:center}.hm-art svg{max-height:500px}}
+@media(max-width:760px){.hm-art{min-height:280px;width:min(460px,100%)}}
