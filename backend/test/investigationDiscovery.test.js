@@ -128,12 +128,13 @@ test('does not mistake anti-bot or generic store pages for product identity',()=
 
 test('builds transparent source, review, price and claim coverage metrics',()=>{
  const coverage=buildEvidenceCoverage(
-  [{fetchStatus:'retrieved',platform:'Reddit'},{fetchStatus:'excluded',platform:'Amazon'},{fetchStatus:'unavailable',platform:'Flipkart'}],
+  [{fetchStatus:'retrieved',platform:'Reddit',renderedWithBrowser:true},{fetchStatus:'excluded',platform:'Amazon'},{fetchStatus:'unavailable',platform:'Flipkart'}],
   [{reviewIdentityStatus:'exact'},{reviewIdentityStatus:'likely'},{reviewIdentityStatus:'uncertain'}],
   [{comparable:true,identityStatus:'exact'},{comparable:false,identityStatus:'likely'}],
   [{status:'manufacturer-stated'},{status:'unverified'}],
   [{provider:'Google',queriesAttempted:4,resultsReturned:7,errors:[{query:'x',error:'blocked'}]},{provider:'Bing',queriesAttempted:4,resultsReturned:3,errors:[]}]);
  assert.deepEqual(coverage.sources,{discovered:0,retrieved:1,partial:0,unavailable:1,excluded:1,failed:0});
+ assert.equal(coverage.browserRenderedSources,1);
  assert.deepEqual(coverage.reviews,{exact:1,likely:1,uncertain:1,excluded:0});
  assert.deepEqual(coverage.prices,{total:2,comparable:1,likely:1,uncertain:0});
  assert.equal(coverage.claims.independentlySupported,0);
