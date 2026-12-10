@@ -76,8 +76,8 @@ async function discover(input){const diagnostics=[],candidates=[],qs=queries(inp
 function reviewMatch(text,input){
  const id=identity(input),hay=String(text||'').toLowerCase();
  if(id.asin&&hay.includes(id.asin.toLowerCase()))return{status:'exact',score:100,reason:'Exact product identifier appears in the excerpt.'};
- const brandHits=id.brand.filter(t=>hay.includes(t)),nameHits=id.name.filter(t=>hay.includes(t));
- const distinctive=id.name.filter(t=>t.length>2),ratio=nameHits.length/Math.max(1,distinctive.length);
+ const brandHits=id.brand.filter(t=>hay.includes(t)),distinctive=id.name.filter(t=>t.length>2&&!id.brand.includes(t)),nameHits=distinctive.filter(t=>hay.includes(t));
+ const ratio=nameHits.length/Math.max(1,distinctive.length);
  if(nameHits.length>=2&&(!id.brand.length||brandHits.length>0))return{status:'likely',score:Math.min(98,Math.round(65+ratio*30)),reason:'Multiple product-name terms match; variant identity is not independently confirmed.'};
  if(nameHits.length>=1&&(!id.brand.length||brandHits.length>0))return{status:'uncertain',score:45,reason:'Only partial product-name evidence matches.'};
  return{status:'excluded',score:0,reason:'The excerpt does not establish a match to this product.'};
