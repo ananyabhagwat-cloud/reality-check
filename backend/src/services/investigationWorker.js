@@ -17,7 +17,10 @@ function tokens(value = '') {
     .split(/\s+/).filter(x => x.length > 1 && !STOP_WORDS.has(x) && !/^\d+$/.test(x));
 }
 function productTerms(input) {
-  const primary = input.inputType === 'link' ? '' : input.primary;
+  let primary = input.inputType === 'link' ? '' : input.primary;
+  if (input.inputType === 'link') {
+    try { primary = new URL(input.primary).pathname.split('/').filter(Boolean).slice(-3).join(' '); } catch {}
+  }
   return [...new Set(tokens([input.brand, primary, input.notes].filter(Boolean).join(' ')))];
 }
 function relevanceScore(value, terms) {
@@ -225,9 +228,9 @@ export async function runInvestigation(id) {
       const source=await Source.create({
         investigation:id,url:candidate.url,canonicalUrl:candidate.url,title:candidate.title||'Discovered public page',
         publisher:host,platform:platformFor(host),category:categoryFor(host),discoveredAt:new Date(),
-        fetchStatus:'discovered',snippet:`Discovered through ${candidate.discoveryProvider||'submitted URL'}; search query: ${candidate.query||'User supplied URL'}`
+        fetchStatus:SEARCH_HOSTS.test(host)?'unavailable':'discovered',accessError:SEARCH_HOSTS.test(host)?'Excluded: a search-results page is not a product listing or independent evidence.':undefined,snippet:`Discovered through ${candidate.discoveryProvider||'submitted URL'}; search query: ${candidate.query||'User supplied URL'}`
       });
-      audit.push({source,candidate}); seen.add(candidate.url);
+      if(!SEARCH_HOSTS.test(host)) audit.push({source,candidate}); seen.add(candidate.url);
     }
     await step('Opening sources and checking whether each is actually about this product',28);
     for(const item of audit) {
@@ -238,7 +241,7 @@ export async function runInvestigation(id) {
         const title=titleFromHtml(fetched.html)||item.candidate.title||'Untitled public page';
         const host=new URL(fetched.url).hostname;
         const submittedUrl=item.candidate.discoveryProvider==='User submitted';
-        if(!submittedUrl&&!isRelevant(`${title} ${body.slice(0,7000)}`,terms,investigation.input.brand)) {
+        if(!isRelevant(`${title} ${body.slice(0,7000)}`,terms,investigation.input.brand)) {
           item.source.fetchStatus='unavailable';
           item.source.accessError='Excluded from evidence: the retrieved page did not contain enough matching product identifiers.';
           item.source.title=title; item.source.publisher=host; item.source.snippet='Page retrieved but excluded because product relevance could not be established.';
