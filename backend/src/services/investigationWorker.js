@@ -12,7 +12,16 @@ const SEARCH_HOSTS=/(^|\.)(google|bing|duckduckgo|search\.yahoo|yahoo)(\.[a-z]{2
 const REVIEW_HOSTS=/(^|\.)(amazon\.[a-z.]+|flipkart\.com|ebay\.[a-z.]+|walmart\.com|reddit\.com|trustpilot\.com|mouthshut\.com)$/i;
 
 const tokens=value=>String(value||'').toLowerCase().replace(/https?:\/\/\S+/g,' ').replace(/[^a-z0-9]+/g,' ').split(/\s+/).filter(x=>x.length>2&&!STOP.has(x)&&!/^\d+$/.test(x));
-function searchEngine(raw){try{const u=new URL(raw),h=u.hostname.toLowerCase().replace(/^www\\./,'');return SEARCH_HOSTS.test(h)||/(^|\\.)google\\.[a-z.]+$|(^|\\.)bing\\.[a-z.]+$|(^|\\.)duckduckgo\\.com$|(^|\\.)search\\.yahoo\\.[a-z.]+$/i.test(h)||((/^search\\./i.test(h)||/^www\\.yahoo\\./i.test(h))&&/\\/search|\\/url/i.test(u.pathname));}catch{return true;}}\nfunction identity(input){
+function searchEngine(raw){
+ try {
+  const u=new URL(raw);
+  const host=u.hostname.toLowerCase().replace(new RegExp("^www[.]"),"");
+  const known=["google.com","google.co.in","google.co.uk","bing.com","duckduckgo.com","search.yahoo.com","yahoo.com"];
+  return known.some(domain=>host===domain||host.endsWith("."+domain)) ||
+   (host.startsWith("search.")&&u.pathname.startsWith("/")) ||
+   (host.startsWith("yahoo.")&&(u.pathname.includes("search")||u.pathname.includes("url")));
+ } catch { return true; }
+}function identity(input){
  const raw=String(input.primary||'').trim().replace(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/i,'$2');
  let primary=raw,asin='';
  if(/^https?:\/\//i.test(raw)||input.inputType==='link'){
