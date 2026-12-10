@@ -16,11 +16,12 @@ export function HeroHeadphoneIllustration() {
           <stop offset="1" stopColor="#BCA9F7" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <circle cx="300" cy="260" r="250" fill="url(#hg3)" />
-      <g fill="none" stroke="#BDB8C9">
+      <circle className="headphone-halo" cx="300" cy="260" r="250" fill="url(#hg3)" />
+      <g className="headphone-orbit" fill="none" stroke="#BDB8C9">
         <circle cx="300" cy="260" r="232" strokeDasharray="2 9" />
         <circle cx="300" cy="260" r="190" />
       </g>
+      <g className="headphone-float">
       <path
         d="M165 285C150 60 450 60 435 285"
         fill="none"
@@ -38,7 +39,8 @@ export function HeroHeadphoneIllustration() {
       <rect x="204" y="250" width="34" height="124" rx="17" fill="url(#hg2)" />
       <rect x="380" y="236" width="92" height="152" rx="44" fill="url(#hg1)" />
       <rect x="362" y="250" width="34" height="124" rx="17" fill="url(#hg2)" />
-      <ellipse cx="300" cy="440" rx="170" ry="14" fill="#131117" opacity=".09" />
+      </g>
+      <ellipse className="headphone-shadow" cx="300" cy="440" rx="170" ry="14" fill="#131117" opacity=".09" />
       <g fill="none" stroke="#51399F" strokeWidth="2.5">
         <path d="M104 150v-34h34M496 150v-34h-34M104 380v34h34M496 380v34h-34" />
       </g>
