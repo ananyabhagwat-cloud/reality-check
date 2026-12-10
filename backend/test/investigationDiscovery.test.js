@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -109,4 +109,12 @@ test('allows independent claim support only across distinct source hosts',()=>{
  const sources=[{id:'one',url:'https://review-a.example/item'},{id:'two',url:'https://review-b.example/item'}];
  const claims=normalizeClaimChecks([{claim:'Capacity is 750 ml',status:'independently-supported',sourceIds:['one','two']}],sources,'Milton');
  assert.equal(claims[0].status,'independently-supported');
+});
+
+test('product memory identity prefers stable GTIN identifiers',()=>{
+ const a=productMemoryKey({brand:'Milton',productName:'Milton Duo Dlx Bottle',gtin:'8901234567890'});
+ const b=productMemoryKey({brand:'Milton',productName:'Milton Bottle Updated Title',gtin:'8901234567890'});
+ const other=productMemoryKey({brand:'Milton',productName:'Milton Duo Dlx Bottle',gtin:'8901234567891'});
+ assert.equal(a,b);
+ assert.notEqual(a,other);
 });
