@@ -37,7 +37,7 @@ jobs:
       - run: node --check src/app.js
       - run: node --check src/models.js
       - run: node --check src/services/investigationWorker.js
-      - run: node --check scripts/investigation-smoke-test.js
+      - run: node --check scripts/investigation-smoke.js
       - run: npm test
 
   backend-container:
