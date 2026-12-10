@@ -16,22 +16,48 @@ function tokens(value = '') {
   return String(value).toLowerCase().replace(/https?:\/\/\S+/g, ' ').replace(/[^a-z0-9]+/g, ' ')
     .split(/\s+/).filter(x => x.length > 1 && !STOP_WORDS.has(x) && !/^\d+$/.test(x));
 }
-function productTerms(input) {
-  let primary = input.inputType === 'link' ? '' : input.primary;
+function productIdentity(input) {
+  const identity = { terms: [], asin: '', searchName: '' };
+  let primary = input.inputType === 'link' ? '' : (input.primary || '');
   if (input.inputType === 'link') {
-    try { primary = new URL(input.primary).pathname.split('/').filter(Boolean).slice(-3).join(' '); } catch {}
+    try {
+      const url = new URL(input.primary);
+      const host = url.hostname.toLowerCase();
+      if (/(^|\.)amazon\./.test(host)) {
+        const segments = url.pathname.split('/').filter(Boolean);
+        const dpIndex = segments.findIndex(part => part.toLowerCase() === 'dp' || part.toLowerCase() === 'product');
+        if (dpIndex > 0) primary = decodeURIComponent(segments[0].replace(/-/g, ' '));
+        const asinMatch = url.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[/?]|$)/i);
+        if (asinMatch) identity.asin = asinMatch[1].toUpperCase();
+      } else {
+        primary = url.pathname.split('/').filter(Boolean).slice(0, 2).join(' ').replace(/[-_]/g, ' ');
+      }
+    } catch {}
   }
-  return [...new Set(tokens([input.brand, primary, input.notes].filter(Boolean).join(' ')))];
+  const all = [...new Set(tokens([input.brand, primary, input.notes].filter(Boolean).join(' ')))];
+  identity.terms = all.filter(term => term.length >= 3 && !/^b0[a-z0-9]{8}$/.test(term));
+  identity.searchName = [input.brand, primary].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  return identity;
+}
+function productTerms(input) {
+  return productIdentity(input).terms;
 }
 function relevanceScore(value, terms) {
   const haystack = String(value || '').toLowerCase();
   return terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0);
 }
-function isRelevant(value, terms, hasBrand) {
-  if (!terms.length) return false;
-  const score = relevanceScore(value, terms);
-  const brandScore = hasBrand ? relevanceScore(value, tokens(hasBrand)) : 0;
-  return hasBrand ? brandScore > 0 && score >= 2 : score >= Math.min(3, terms.length);
+function isRelevant(value, input) {
+  const identity = productIdentity(input);
+  const haystack = String(value || '').toLowerCase();
+  if (identity.asin && haystack.includes(identity.asin.toLowerCase())) return true;
+  if (!identity.terms.length) return false;
+  const score = relevanceScore(haystack, identity.terms);
+  const brandTerms = tokens(input.brand || '');
+  const brandScore = brandTerms.length ? relevanceScore(haystack, brandTerms) : 0;
+  // A page must match multiple distinctive product words; if a brand was supplied,
+  // a brand match plus at least one model/name term is also sufficient.
+  return score >= Math.min(2, identity.terms.length) ||
+    (brandTerms.length > 0 && brandScore > 0 && score >= 1);
 }
 function isPrivateAddress(ip) {
   if (net.isIPv4(ip)) {
@@ -143,21 +169,27 @@ async function searchProvider(provider,q) {
   return provider==='DuckDuckGo'?extractLinks(body,url):extractBingRss(body);
 }
 function buildQueries(input) {
-  const name=input.inputType==='link' ? [input.brand,input.notes].filter(Boolean).join(' ') : [input.brand,input.primary].filter(Boolean).join(' ');
-  const q=name.trim();
-  if(!q) return [];
-  return [
-    `"${q}" product`,
-    `"${q}" reviews`,
-    `"${q}" complaints OR feedback`,
-    `"${q}" manufacturer specifications warranty`,
-    `"${q}" site:amazon.in OR site:flipkart.com`,
-    `"${q}" site:reddit.com OR site:youtube.com`,
-    `"${q}" India product safety BIS recall`
-  ];
+  const identity = productIdentity(input);
+  const name = identity.searchName || identity.terms.join(' ');
+  const queries = [];
+  if (identity.asin) {
+    queries.push(`"${identity.asin}"`);
+    queries.push(`"${identity.asin}" reviews`);
+    queries.push(`"${identity.asin}" complaints OR feedback`);
+  }
+  if (name) {
+    queries.push(`"${name}" product`);
+    queries.push(`"${name}" reviews`);
+    queries.push(`"${name}" complaints OR feedback`);
+    queries.push(`"${name}" specifications warranty`);
+    queries.push(`"${name}" site:amazon.in OR site:flipkart.com`);
+    queries.push(`"${name}" site:reddit.com OR site:youtube.com`);
+    queries.push(`"${name}" India product safety BIS recall`);
+  }
+  return [...new Set(queries)];
 }
 async function discover(input) {
-  const terms=productTerms(input), brand=input.brand||'';
+  const terms=productTerms(input);
   const all=[];
   for(const query of buildQueries(input)) {
     for(const provider of ['DuckDuckGo','Bing RSS']) {
@@ -166,7 +198,7 @@ async function discover(input) {
         for(const item of found) {
           let host=''; try { host=new URL(item.url).hostname; } catch {}
           if(!host || SEARCH_HOSTS.test(host)) continue;
-          if(!isRelevant(`${item.title} ${item.url}`,terms,brand)) continue;
+          if(!isRelevant(`${item.title} ${item.url}`,input)) continue;
           all.push({...item,discoveryProvider:provider,query});
         }
       } catch {}
@@ -215,7 +247,11 @@ export async function runInvestigation(id) {
   try {
     await step('Identifying the exact product and searching public sources',8);
     let submitted=[];
-    if(investigation.inputType==='link') submitted.push({url:investigation.input.primary,title:'User-submitted product listing',discoveryProvider:'User submitted',query:'User-supplied URL'});
+    if(investigation.inputType==='link') {
+      let submittedUrl=investigation.input.primary;
+      try { const parsed=new URL(submittedUrl); if(/(^|\\.)amazon\\./i.test(parsed.hostname)) { parsed.search=''; parsed.hash=''; submittedUrl=parsed.toString(); } } catch {}
+      submitted.push({url:submittedUrl,title:'User-submitted product listing',discoveryProvider:'User submitted',query:'User-supplied URL'});
+    }
     const candidates=[...submitted,...await discover(investigation.input)];
     const terms=productTerms(investigation.input);
     const existing=await Source.find({investigation:id});
@@ -241,7 +277,7 @@ export async function runInvestigation(id) {
         const title=titleFromHtml(fetched.html)||item.candidate.title||'Untitled public page';
         const host=new URL(fetched.url).hostname;
         const submittedUrl=item.candidate.discoveryProvider==='User submitted';
-        if(!isRelevant(`${title} ${body.slice(0,7000)}`,terms,investigation.input.brand)) {
+        if(!isRelevant(`${title} ${body.slice(0,7000)}`,investigation.input)) {
           item.source.fetchStatus='excluded';
           item.source.accessError='Excluded from evidence: the retrieved page did not contain enough matching product identifiers.';
           item.source.title=title; item.source.publisher=host; item.source.snippet='Page retrieved but excluded because product relevance could not be established.';
@@ -267,7 +303,7 @@ export async function runInvestigation(id) {
     if(!readable.length) throw new Error('No product-relevant public sources could be retrieved. The source audit is saved. Try a direct product listing link or add the exact brand and model.');
     const sourcePack=readable.map(s=>({id:String(s._id),title:s.title,url:s.url,platform:s.platform,category:s.category,text:(s.excerpt||s.snippet||'').slice(0,4200)}));
     const reviewPack=reviews.map(r=>({id:String(r._id),sourceId:String(r.source),platform:r.platform,text:r.text,rating:r.rating,reviewDate:r.reviewDate,verifiedPurchase:r.verifiedPurchase}));
-    const analysis=await askOllama(JSON.stringify({product:investigation.input,productIdentifiers:terms,sourceEvidence:sourcePack,reviewExcerpts:reviewPack}));
+    const analysis=await askOllama(JSON.stringify({product:investigation.input,productIdentifiers:terms,productASIN:productIdentity(investigation.input).asin,sourceEvidence:sourcePack,reviewExcerpts:reviewPack}));
     const validIds=new Set(sourcePack.map(s=>s.id));
     const findings=Array.isArray(analysis.findings)?analysis.findings.map(f=>({
       ...f,
