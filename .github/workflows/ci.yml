@@ -2,7 +2,7 @@ name: Build and validate
 
 on:
   push:
-    branches: ["main", "feature/**", "rebuild/**"]
+    branches: ["main", "feature/**", "rebuild/**", "fix/**"]
   pull_request:
     branches: ["main", "feature/**"]
 

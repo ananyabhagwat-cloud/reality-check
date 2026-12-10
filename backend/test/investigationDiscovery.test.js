@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, validateAnalysisResponse } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -32,4 +32,141 @@ test('extracts destination URL from DuckDuckGo redirect',()=>{
 test('parses Bing RSS destination links',()=>{
  const xml='<rss><channel><item><title>Product discussion</title><link>https://www.reddit.com/r/example/comments/123</link></item></channel></rss>';
  assert.equal(bingLinks(xml)[0]?.url,'https://www.reddit.com/r/example/comments/123');
+});
+
+
+test('does not treat opaque listing path IDs as product identity',()=>{
+ const id=identity({inputType:'link',primary:'https://shop.example/product/dCqJUpQ7zSFxdjs6l'});
+ assert.equal(id.searchName,'');
+ assert.equal(id.terms.includes('dcqjupq7zsfxdjs6l'),false);
+});
+test('uses a resolved listing title for an opaque product URL',()=>{
+ const id=identity({inputType:'link',primary:'https://shop.example/product/dCqJUpQ7zSFxdjs6l',productName:'Milton Duo Dlx 750 ml Steel Bottle',brand:'Milton'});
+ assert.match(id.searchName,/Milton Duo Dlx 750 ml Steel Bottle/);
+ assert.equal(id.terms.includes('dcqjupq7zsfxdjs6l'),false);
+});
+test('extracts product title, brand, model and offer from JSON-LD',()=>{
+ const html='<title>Milton listing</title><script type="application/ld+json">'+JSON.stringify({'@context':'https://schema.org','@type':'Product',name:'Milton Duo Dlx 750 ml Bottle',brand:{'@type':'Brand',name:'Milton'},model:'Duo Dlx',sku:'MD750',offers:{'@type':'Offer',price:'799',priceCurrency:'INR'}})+'</script>';
+ const d=extractListingDetails(html,'https://shop.example/product/opaque',{});
+ assert.equal(d.productName,'Milton Duo Dlx 750 ml Bottle');
+ assert.equal(d.brand,'Milton');
+ assert.equal(d.model,'Duo Dlx');
+ assert.equal(d.offers[0].price,799);
+});
+test('extracts structured listing price without guessing plain-text prices',()=>{
+ const html='<meta property="product:price:amount" content="799"><meta property="product:price:currency" content="INR">';
+ const prices=extractPagePrices(html,'https://shop.example/product/123');
+ assert.deepEqual(prices.map(p=>[p.amount,p.currency]),[[799,'INR']]);
+ assert.deepEqual(extractPagePrices('<p>Only 499 today</p>','https://shop.example'),[]);
+});
+
+test('classifies review excerpts by product identity strength',()=>{
+ const input={inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'};
+ assert.equal(reviewMatch('I bought the Milton Duo Dlx 750 ml steel bottle last month and it is good.',input).status,'likely');
+ assert.equal(reviewMatch('I bought a Milton bottle last month and it is good.',input).status,'uncertain');
+ assert.equal(reviewMatch('I bought a completely different product last month and it is good.',input).status,'excluded');
+});
+test('deduplicates identical review text regardless of whitespace and case',()=>{
+ assert.equal(reviewDedupeKey('I bought this bottle and it works well.'),reviewDedupeKey('  I BOUGHT this bottle, and it works well. '));
+ assert.notEqual(reviewDedupeKey('I bought this bottle and it works well.'),reviewDedupeKey('I bought this bottle and it leaks.'));
+});
+
+test('extracts product identity with structured price offers',()=>{
+ const product={'@type':'Product',name:'Milton Duo Dlx Bottle',brand:{name:'Milton'},model:'Duo Dlx',sku:'MD750',gtin13:'8901234567890',offers:{price:'799',priceCurrency:'INR',availability:'https://schema.org/InStock',seller:{name:'Example Seller'}}};
+ const html='<script type="application/ld+json">'+JSON.stringify(product)+'</script>';
+ const price=extractPagePrices(html,'https://shop.example/item')[0];
+ assert.equal(price.model,'Duo Dlx');
+ assert.equal(price.sku,'MD750');
+ assert.equal(price.seller,'Example Seller');
+});
+test('only exact product variants are marked comparable in price comparison',()=>{
+ const listing={brand:'Milton',productName:'Milton Duo Dlx 750 ml Steel Bottle',model:'Duo Dlx',sku:'MD750',gtin:'8901234567890'};
+ const evidence=[{id:'s1',platform:'Marketplace',title:'Exact match',prices:[{amount:799,currency:'INR',brand:'Milton',productName:'Milton Duo Dlx Bottle',model:'Duo Dlx',sku:'MD750',gtin:'8901234567890'}]},{id:'s2',platform:'Marketplace',title:'Uncertain match',prices:[{amount:499,currency:'INR',brand:'Milton',productName:'Milton Bottle'}]}];
+ const prices=buildPriceComparison(listing,evidence);
+ assert.equal(prices[0].identityStatus,'exact');
+ assert.equal(prices[0].comparable,true);
+ assert.equal(prices[1].identityStatus,'uncertain');
+ assert.equal(prices[1].comparable,false);
+});
+
+test('mapLimit preserves result order while respecting concurrency bound',async()=>{
+ let active=0,maxActive=0;
+ const results=await mapLimit([1,2,3,4,5,6],2,async value=>{
+  active++;maxActive=Math.max(maxActive,active);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  active--;return value*2;
+ });
+ assert.deepEqual(results,[2,4,6,8,10,12]);
+ assert.equal(maxActive,2);
+});
+
+test('downgrades unsupported manufacturer and independent claims',()=>{
+ const sources=[{id:'one',url:'https://random-review-site.example/page',text:'A claim about capacity'}];
+ const claims=normalizeClaimChecks([{claim:'Keeps water cold for 24 hours',status:'manufacturer-stated',sourceIds:['one']},{claim:'Leak proof',status:'independently-supported',sourceIds:['one']},{claim:'Made from steel',status:'supported',sourceIds:['missing']}],sources,'Milton');
+ assert.deepEqual(claims.map(x=>x.status),['unverified','unverified','unverified']);
+});
+test('allows independent claim support only across distinct source hosts',()=>{
+ const sources=[{id:'one',url:'https://review-a.example/item'},{id:'two',url:'https://review-b.example/item'}];
+ const claims=normalizeClaimChecks([{claim:'Capacity is 750 ml',status:'independently-supported',sourceIds:['one','two']}],sources,'Milton');
+ assert.equal(claims[0].status,'independently-supported');
+});
+
+test('product memory identity prefers stable GTIN identifiers',()=>{
+ const a=productMemoryKey({brand:'Milton',productName:'Milton Duo Dlx Bottle',gtin:'8901234567890'});
+ const b=productMemoryKey({brand:'Milton',productName:'Milton Bottle Updated Title',gtin:'8901234567890'});
+ const other=productMemoryKey({brand:'Milton',productName:'Milton Duo Dlx Bottle',gtin:'8901234567891'});
+ assert.equal(a,b);
+ assert.notEqual(a,other);
+});
+
+test('does not mistake anti-bot or generic store pages for product identity',()=>{
+ const blocked=extractListingDetails('<title>Robot Check</title>','https://shop.example/product/opaque',{});
+ const generic=extractListingDetails('<title>Amazon.in: Shop Online</title>','https://amazon.in/product/opaque',{});
+ assert.equal(blocked.productName,'');
+ assert.equal(generic.productName,'');
+});
+
+test('builds transparent source, review, price and claim coverage metrics',()=>{
+ const coverage=buildEvidenceCoverage(
+  [{fetchStatus:'retrieved',platform:'Reddit'},{fetchStatus:'excluded',platform:'Amazon'},{fetchStatus:'unavailable',platform:'Flipkart'}],
+  [{reviewIdentityStatus:'exact'},{reviewIdentityStatus:'likely'},{reviewIdentityStatus:'uncertain'}],
+  [{comparable:true,identityStatus:'exact'},{comparable:false,identityStatus:'likely'}],
+  [{status:'manufacturer-stated'},{status:'unverified'}],
+  [{provider:'Google',queriesAttempted:4,resultsReturned:7,errors:[{query:'x',error:'blocked'}]},{provider:'Bing',queriesAttempted:4,resultsReturned:3,errors:[]}]);
+ assert.deepEqual(coverage.sources,{discovered:0,retrieved:1,partial:0,unavailable:1,excluded:1,failed:0});
+ assert.deepEqual(coverage.reviews,{exact:1,likely:1,uncertain:1,excluded:0});
+ assert.deepEqual(coverage.prices,{total:2,comparable:1,likely:1,uncertain:0});
+ assert.equal(coverage.claims.independentlySupported,0);
+ assert.deepEqual(coverage.search,{providers:2,queriesAttempted:8,candidateResults:10,providerErrors:1});
+ assert.deepEqual(coverage.platforms,{Reddit:1,Amazon:1,Flipkart:1});
+});
+
+test('extracts structured JSON-LD reviews with rating and date without inventing purchase verification',()=>{
+ const review={ '@type':'Review',reviewBody:'I bought the Milton Duo Dlx 750 ml steel bottle and used it every day for several weeks. The bottle feels sturdy and the lid has remained secure during my commute.',datePublished:'2026-11-20',reviewRating:{'@type':'Rating',ratingValue:'4'} };
+ const html='<script type="application/ld+json">'+JSON.stringify({'@type':'Product',name:'Milton Duo Dlx bottle',review})+'</script>';
+ const rows=extractStructuredReviews(html,'Milton Duo Dlx bottle',{inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'});
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].rating,'4');
+ assert.equal(rows[0].reviewDate.toISOString(),'2026-11-20T00:00:00.000Z');
+ assert.equal(rows[0].verifiedPurchase,null);
+ assert.equal(rows[0].identity.status,'likely');
+});
+test('ignores short or unrelated structured review content',()=>{
+ const html='<script type="application/ld+json">'+JSON.stringify({'@type':'Product',review:[{'@type':'Review',reviewBody:'Nice product.'},{'@type':'Review',reviewBody:'I bought a different brand phone and used it for a month. It has a bright screen but the battery is average.'}]})+'</script>';
+ const rows=extractStructuredReviews(html,'Product reviews',{inputType:'details',primary:'Milton Duo Dlx steel bottle',brand:'Milton'});
+ assert.equal(rows.length,0);
+});
+
+test('validates and bounds Ollama report fields before persistence',()=>{
+ const result=validateAnalysisResponse({summary:'  Evidence summary  ',overallAssessment:'High risk',findings:[{area:'Durability',claim:'The lid may leak',sourceIds:['abc'],severity:'high'}],unknowns:['Unknown'],limitations:['Limited sample'],reviewSummary:{summary:'Small sample'},claimChecks:[{claim:'Leakproof'}],extra:'ignored'});
+ assert.equal(result.summary,'Evidence summary');
+ assert.equal(result.findings.length,1);
+ assert.deepEqual(result.findings[0].sourceIds,['abc']);
+ assert.deepEqual(result.reviewSummary,{summary:'Small sample'});
+ assert.equal(result.claimChecks.length,1);
+ assert.equal(Object.hasOwn(result,'extra'),false);
+});
+test('rejects non-object Ollama responses',()=>{
+ assert.throws(()=>validateAnalysisResponse(null),/JSON object/);
+ assert.throws(()=>validateAnalysisResponse([]),/JSON object/);
 });
