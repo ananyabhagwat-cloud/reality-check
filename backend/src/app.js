@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { User, Investigation, Source, Report, JobRun } from './models.js';
+import { User, Investigation, Source, Review, Report, JobRun } from './models.js';
 import { runInvestigation } from './services/investigationWorker.js';
 
 const app = express();
@@ -73,15 +73,11 @@ app.post('/api/investigations',requireAuth,asyncRoute(async(req,res)=>{
   res.status(202).json({id:i.id,status:i.status});
 }));
 async function getAccessible(req,id) {
-  if(!mongoose.isValidObjectId(id)) return null;
-  const i=await Investigation.findById(id);
-  if(!i) return null;
-  if(i.owner && String(i.owner)!==String(req.user?._id)) return null;
-  return i;
+  if(!req.user || !mongoose.isValidObjectId(id)) return null;
+  return Investigation.findOne({_id:id,owner:req.user._id});
 }
-app.get('/api/investigations',asyncRoute(async(req,res)=>{
-  const filter=req.user?{owner:req.user._id}:{owner:null};
-  const investigations=await Investigation.find(filter).select('-input.notes').sort({createdAt:-1}).limit(100);
+app.get('/api/investigations',requireAuth,asyncRoute(async(req,res)=>{
+  const investigations=await Investigation.find({owner:req.user._id}).select('-input.notes').sort({createdAt:-1}).limit(100);
   res.json({investigations});
 }));
 app.get('/api/investigations/:id/status',requireAuth,asyncRoute(async(req,res)=>{
@@ -95,7 +91,8 @@ app.get('/api/investigations/:id/report',requireAuth,asyncRoute(async(req,res)=>
 }));
 app.get('/api/investigations/:id/evidence',requireAuth,asyncRoute(async(req,res)=>{
   const i=await getAccessible(req,req.params.id);if(!i)return res.status(404).json({error:'Investigation not found'});
-  res.json({sources:await Source.find({investigation:i.id}).sort({createdAt:1})});
+  const [sources,reviews]=await Promise.all([Source.find({investigation:i.id}).sort({createdAt:1}),Review.find({investigation:i.id}).sort({createdAt:1}).limit(200)]);
+  res.json({sources,reviews});
 }));
 app.use((err,_req,res,_next)=>{
   if(err instanceof z.ZodError)return res.status(400).json({error:'Please check the information you entered.',details:err.issues.map(x=>({field:x.path.join('.'),message:x.message}))});
