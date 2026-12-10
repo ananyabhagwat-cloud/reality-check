@@ -36,7 +36,7 @@ async function safeFetch(raw){
   if([301,302,303,307,308].includes(res.status)){const loc=res.headers.get('location');if(!loc)throw Error('Redirect destination missing.');current=new URL(loc,u).toString();continue;}
   if(!res.ok)throw Error('HTTP '+res.status);
   const type=res.headers.get('content-type')||'';
-  if(!/text\\/html|application\\/xhtml\\+xml|text\\/plain|application\\/rss\\+xml/i.test(type))throw Error('Unsupported content type: '+type);
+  if(!/text\/html|application\/xhtml\+xml|text\/plain|application\/rss\+xml/i.test(type))throw Error('Unsupported content type: '+type);
   return{url:u.toString(),html:(await res.text()).slice(0,900000),contentType:type};
  }
  throw Error('Too many redirects.');
