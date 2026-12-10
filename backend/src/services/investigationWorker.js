@@ -196,21 +196,21 @@ function reviewDedupeKey(text){
  const normalized=String(text||'').toLowerCase().replaceAll('https://',' ').replaceAll('http://',' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).join(' ');
  return createHash('sha256').update(normalized).digest('hex');
 }
-function htmlFragmentText(fragment=''){return cleanText(fragment.replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ')).replace(/\\s+/g,' ').trim();}
+function htmlFragmentText(fragment=''){return cleanText(fragment.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ')).replace(/\s+/g,' ').trim();}
 function extractPlatformReviews(html='',host='',input={}){
  const h=host.toLowerCase(),platformName=platform(h),rows=[],seen=new Set();
  const patterns=[];
- if(/amazon\\./.test(h))patterns.push({re:/<[^>]+data-hook=["']review["'][^>]*>([\\s\\S]*?)(?=<[^>]+data-hook=["']review["']|$)/gi,verified:/verified purchase/i});
- if(/flipkart\\.com/.test(h))patterns.push({re:/<div[^>]+class=["'][^"']*(?:t-ZTKy|_27M-vq|_6K-7Co)[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/gi});
- if(/reddit\\.com/.test(h))patterns.push({re:/<(?:shreddit-comment|div)[^>]+(?:data-testid=["']comment["']|slot=["']comment["'])[^>]*>([\\s\\S]*?)(?=<shreddit-comment|<div[^>]+data-testid=["']comment["']|$)/gi});
- if(/trustpilot\\.com/.test(h))patterns.push({re:/<[^>]+data-service-review-text-typography[^>]*>([\\s\\S]*?)<\\/[^>]+>/gi});
- if(/mouthshut\\.com/.test(h))patterns.push({re:/<(?:div|p)[^>]+class=["'][^"']*(?:review-content|review-body|reviewText|review-desc)[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:div|p)>/gi});
- if(/youtube\\.com|youtu\\.be/.test(h))patterns.push({re:/<(?:yt-attributed-string|div)[^>]+(?:id=["']content-text["']|class=["'][^"']*comment-renderer-text[^"']*)[^>]*>([\\s\\S]*?)<\\/(?:yt-attributed-string|div)>/gi});
+ if(/amazon\./.test(h))patterns.push({re:/<[^>]+data-hook=["']review["'][^>]*>([\s\S]*?)(?=<[^>]+data-hook=["']review["']|$)/gi,verified:/verified purchase/i});
+ if(/flipkart\.com/.test(h))patterns.push({re:/<div[^>]+class=["'][^"']*(?:t-ZTKy|_27M-vq|_6K-7Co)[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi});
+ if(/reddit\.com/.test(h))patterns.push({re:/<(?:shreddit-comment|div)[^>]+(?:data-testid=["']comment["']|slot=["']comment["'])[^>]*>([\s\S]*?)(?=<shreddit-comment|<div[^>]+data-testid=["']comment["']|$)/gi});
+ if(/trustpilot\.com/.test(h))patterns.push({re:/<[^>]+data-service-review-text-typography[^>]*>([\s\S]*?)<\/[^>]+>/gi});
+ if(/mouthshut\.com/.test(h))patterns.push({re:/<(?:div|p)[^>]+class=["'][^"']*(?:review-content|review-body|reviewText|review-desc)[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|p)>/gi});
+ if(/youtube\.com|youtu\.be/.test(h))patterns.push({re:/<(?:yt-attributed-string|div)[^>]+(?:id=["']content-text["']|class=["'][^"']*comment-renderer-text[^"']*)[^>]*>([\s\S]*?)<\/(?:yt-attributed-string|div)>/gi});
  for(const pattern of patterns){let match;while((match=pattern.re.exec(html))&&rows.length<40){
   const fragment=match[1],text=htmlFragmentText(fragment);if(text.length<80||text.length>1400)continue;
   const identityResult=reviewMatch(text,input);if(identityResult.status==='excluded')continue;
   const dedupe=reviewDedupeKey(text);if(seen.has(dedupe))continue;seen.add(dedupe);
-  const ratingMatch=fragment.match(/(?:rating|star-rating)[^>]*>([0-5](?:\\.[0-9])?)/i)||fragment.match(/aria-label=["']([0-5](?:\\.[0-9])?) out of 5/i);
+  const ratingMatch=fragment.match(/(?:rating|star-rating)[^>]*>([0-5](?:\.[0-9])?)/i)||fragment.match(/aria-label=["']([0-5](?:\.[0-9])?) out of 5/i);
   const dateMatch=fragment.match(/(?:datePublished|review-date|reviewDate)[^>]*content=["']([^"']+)/i)||fragment.match(/<time[^>]+datetime=["']([^"']+)/i);
   const verified=pattern.verified&&pattern.verified.test(fragment)?true:null;
   rows.push({text,rating:ratingMatch?ratingMatch[1]:null,reviewDate:dateMatch&&Number.isFinite(Date.parse(dateMatch[1]))?new Date(dateMatch[1]):null,verifiedPurchase:verified,identity:identityResult,extractionMethod:platformName+' HTML'});
