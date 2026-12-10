@@ -13,56 +13,37 @@ const REVIEW_HOSTS=/(^|\.)(amazon\.[a-z.]+|flipkart\.com|ebay\.[a-z.]+|walmart\.
 
 const tokens=value=>String(value||'').toLowerCase().replace(/https?:\/\/\S+/g,' ').replace(/[^a-z0-9]+/g,' ').split(/\s+/).filter(x=>x.length>2&&!STOP.has(x)&&!/^\d+$/.test(x));
 function identity(input){
- const raw=String(input.primary||'').trim().replace(/^\\[([^\\]]+)\\]\\((https?:\\/\\/[^)]+)\\)$/i,'$2');
+ const raw=String(input.primary||'').trim().replace(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/i,'$2');
  let primary=raw,asin='';
- if(/^https?:\\/\\//i.test(raw)||input.inputType==='link'){
-  try{const u=new URL(raw);if(/(^|\\.)amazon\\./i.test(u.hostname)){const m=u.pathname.match(/\\/(?:dp|gp\\/product|product)\\/([A-Z0-9]{10})(?:[/?]|$)/i);asin=m?.[1]?.toUpperCase()||'';const parts=u.pathname.split('/').filter(Boolean);if(parts.length>1&&/^(dp|gp|product)$/i.test(parts[1]))primary=decodeURIComponent(parts[0]).replace(/-/g,' ');else primary=String(input.productName||input.resolvedName||'');}else primary=String(input.productName||input.resolvedName||'');}catch{primary=String(input.productName||input.resolvedName||'');}
+ if(/^https?:\/\//i.test(raw)||input.inputType==='link'){
+  try{const u=new URL(raw);if(/(^|\.)amazon\./i.test(u.hostname)){const m=u.pathname.match(/\/(?:dp|gp\/product|product)\/([A-Z0-9]{10})(?:[/?]|$)/i);asin=m?.[1]?.toUpperCase()||'';const parts=u.pathname.split('/').filter(Boolean);if(parts.length>1&&/^(dp|gp|product)$/i.test(parts[1]))primary=decodeURIComponent(parts[0]).replace(/-/g,' ');else primary=String(input.productName||input.resolvedName||'');}else primary=String(input.productName||input.resolvedName||'');}catch{primary=String(input.productName||input.resolvedName||'');}
  }
  const brand=tokens(input.brand),name=tokens(primary),note=tokens(input.notes);
  const distinctive=[...new Set([...brand,...name,...note])].filter(x=>!/^b0[a-z0-9]{8}$/.test(x));
- return {asin,brand,name,terms:distinctive,searchName:[input.brand,primary].filter(Boolean).join(' ').replace(/\\s+/g,' ').trim()};
+ return {asin,brand,name,terms:distinctive,searchName:[input.brand,primary].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()};
 }
-function searchEngine(raw){try{const u=new URL(raw),h=u.hostname.toLowerCase().replace(/^www\./,'');return SEARCH_HOSTS.test(h)||/(^|\.)google\.[a-z.]+$|(^|\.)bing\.[a-z.]+$|(^|\.)duckduckgo\.com$|(^|\.)search\.yahoo\.[a-z.]+$/i.test(h)||((/^search\./i.test(h)||/^www\.yahoo\./i.test(h))&&/\/search|\/url/i.test(u.pathname));}catch{return true;}}
-function privateIp(ip){if(net.isIPv4(ip)){const[a,b]=ip.split('.').map(Number);return a===0||a===10||a===127||a>=224||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127);}if(net.isIPv6(ip)){const x=ip.toLowerCase();return x==='::'||x==='::1'||x.startsWith('fc')||x.startsWith('fd')||x.startsWith('fe8')||x.startsWith('fe9')||x.startsWith('fea')||x.startsWith('feb')||x.startsWith('::ffff:127.')||x.startsWith('::ffff:10.');}return true;}
-async function assertPublic(raw){const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Only public HTTP(S) URLs are allowed.');if(['localhost','0.0.0.0'].includes(u.hostname)||u.hostname.endsWith('.local'))throw Error('Private network URLs are blocked.');if(net.isIP(u.hostname)){if(privateIp(u.hostname))throw Error('Private network URLs are blocked.');}else{const ips=await dns.lookup(u.hostname,{all:true,verbatim:true});if(!ips.length||ips.some(x=>privateIp(x.address)))throw Error('The host does not resolve exclusively to public addresses.');}return u;}
-async function safeFetch(raw){let current=raw;for(let n=0;n<5;n++){const u=await assertPublic(current),res=await fetch(u,{redirect:'manual',signal:AbortSignal.timeout(TIMEOUT),headers:{'User-Agent':UA,'Accept':'text/html,application/xhtml+xml,text/plain,application/rss+xml'}});if([301,302,303,307,308].includes(res.status)){const loc=res.headers.get('location');if(!loc)throw Error('Redirect destination missing.');current=new URL(loc,u).toString();continue;}if(!res.ok)throw Error('HTTP '+res.status);const type=res.headers.get('content-type')||'';if(!/text\/html|application\/xhtml\+xml|text\/plain|application\/rss\+xml/i.test(type))throw Error('Unsupported content type: '+type);return{url:u.toString(),html:(await res.text()).slice(0,900000),contentType:type};}throw Error('Too many redirects.');}
-function decode(s=''){return s.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');}
-function cleanText(html=''){return decode(html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi,' ').replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)\b[^>]*>/gi,'\n').replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\n\s*/g,'\n').trim().slice(0,22000);}
-function pageTitle(html=''){return decode((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||'').replace(/<[^>]+>/g,'').trim().slice(0,240);}
 function metaValue(html, key){
- const escaped=key.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\function platform(host=''){');
- const patterns=[
-  new RegExp('<meta[^>]+(?:property|name)=["\\\\']'+escaped+'["\\\\'][^>]+content=["\\\\']([^"\\\\']*)["\\\\'][^>]*>','i'),
-  new RegExp('<meta[^>]+content=["\\\\']([^"\\\\']*)["\\\\'][^>]+(?:property|name)=["\\\\']'+escaped+'["\\\\'][^>]*>','i')
- ];
- for(const re of patterns){const m=html.match(re);if(m?.[1])return decode(m[1]).trim();}
- return '';
+ const safe=key.replace(/[.*+?^\${}()|[\]\\]/g,'\\$&');
+ const re1=new RegExp('<meta[^>]+(?:property|name)=["\\']'+safe+'["\\'][^>]+content=["\\']([^"\\']*)["\\'][^>]*>','i');
+ const re2=new RegExp('<meta[^>]+content=["\\']([^"\\']*)["\\'][^>]+(?:property|name)=["\\']'+safe+'["\\'][^>]*>','i');
+ return decode((html.match(re1)||html.match(re2)||[])[1]||'').trim();
 }
 function extractListingDetails(html='',url='',input={}){
- const title=pageTitle(html),h1=decode((html.match(/<h1[^>]*>([\\s\\S]*?)<\\/h1>/i)||[])[1]||'').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();
- const metaTitle=metaValue(html,'og:title')||metaValue(html,'twitter:title');
- const description=metaValue(html,'og:description')||metaValue(html,'description');
- const image=metaValue(html,'og:image');
+ const title=pageTitle(html),h1=decode((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)||[])[1]||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+ const metaTitle=metaValue(html,'og:title')||metaValue(html,'twitter:title'),description=metaValue(html,'og:description')||metaValue(html,'description'),image=metaValue(html,'og:image');
  let product=null;
- const scripts=[...html.matchAll(/<script[^>]+type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)];
- for(const m of scripts){try{const parsed=JSON.parse(m[1].trim());const queue=Array.isArray(parsed)?[...parsed]:[parsed];while(queue.length){const x=queue.shift();if(!x||typeof x!=='object')continue;if(Array.isArray(x['@graph']))queue.push(...x['@graph']);const types=Array.isArray(x['@type'])?x['@type']:[x['@type']];if(types.some(t=>/^(Product|ProductGroup)$/i.test(String(t)))){product=x;break;}}if(product)break;}catch{}}
- const brandRaw=product?.brand,brand=typeof brandRaw==='string'?brandRaw:brandRaw?.name||input.brand||'';
- const productName=String(product?.name||h1||metaTitle||title||input.productName||'').replace(/\\s*[|–—-]\\s*(Amazon|Flipkart|Buy Online|Official Store).*$/i,'').trim().slice(0,240);
+ for(const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const parsed=JSON.parse(m[1].trim()),q=Array.isArray(parsed)?[...parsed]:[parsed];while(q.length){const x=q.shift();if(!x||typeof x!=='object')continue;if(Array.isArray(x['@graph']))q.push(...x['@graph']);const ts=Array.isArray(x['@type'])?x['@type']:[x['@type']];if(ts.some(t=>/^(Product|ProductGroup)$/i.test(String(t)))){product=x;break;}}if(product)break;}catch{}}
+ const b=product?.brand,brand=typeof b==='string'?b:b?.name||input.brand||'';
+ const productName=String(product?.name||h1||metaTitle||title||'').replace(/\s*[|–—-]\s*(Amazon|Flipkart|Buy Online|Official Store).*$/i,'').trim().slice(0,240);
  const offers=product?.offers?(Array.isArray(product.offers)?product.offers:[product.offers]):[];
  const prices=offers.map(o=>({price:Number(o.price||o.lowPrice||o.highPrice)||null,currency:String(o.priceCurrency||''),availability:String(o.availability||''),seller:String(o.seller?.name||''),url:String(o.url||'')})).filter(x=>x.price);
- const specs={};
- if(product){for(const k of ['model','sku','mpn','gtin','gtin8','gtin12','gtin13','gtin14','category','material','color','size','weight','description'])if(product[k]!==undefined)specs[k]=product[k];}
- const details={productName,brand:String(brand||''),title:title||metaTitle||h1,description:description||String(product?.description||''),image,model:String(product?.model||product?.mpn||''),sku:String(product?.sku||''),gtin:String(product?.gtin||product?.gtin13||product?.gtin14||''),specifications:specs,offers:prices,sourceUrl:url,extractedAt:new Date().toISOString()};
- return details;
+ const specifications={};if(product)for(const k of ['model','sku','mpn','gtin','gtin8','gtin12','gtin13','gtin14','category','material','color','size','weight','description'])if(product[k]!==undefined)specifications[k]=product[k];
+ return {productName,brand:String(brand||''),title:title||metaTitle||h1,description:description||String(product?.description||''),image,model:String(product?.model||product?.mpn||''),sku:String(product?.sku||''),gtin:String(product?.gtin||product?.gtin13||product?.gtin14||''),specifications,offers:prices,sourceUrl:url,extractedAt:new Date().toISOString()};
 }
-function extractPagePrices(html='',body='',url=''){
- const out=[],seen=new Set();
- const add=(price,currency,kind)=>{const n=Number(String(price||'').replace(/,/g,''));if(!Number.isFinite(n)||n<=0||n>100000000)return;const key=[n,currency,kind].join('|');if(!seen.has(key)){seen.add(key);out.push({amount:n,currency:currency||'',kind,sourceUrl:url});}};
- const metaPrice=metaValue(html,'product:price:amount')||metaValue(html,'og:price:amount');
- const metaCurrency=metaValue(html,'product:price:currency')||metaValue(html,'og:price:currency');
- if(metaPrice)add(metaPrice,metaCurrency,'structured-meta');
- const jsonOffers=[...html.matchAll(/<script[^>]+type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)];
- for(const m of jsonOffers){try{const root=JSON.parse(m[1]);const q=Array.isArray(root)?[...root]:[root];while(q.length){const x=q.shift();if(!x||typeof x!=='object')continue;if(Array.isArray(x['@graph']))q.push(...x['@graph']);const types=Array.isArray(x['@type'])?x['@type']:[x['@type']];if(types.some(t=>/^(Product|ProductGroup)$/i.test(String(t)))){const os=x.offers?(Array.isArray(x.offers)?x.offers:[x.offers]):[];for(const o of os)add(o.price||o.lowPrice,o.priceCurrency,'json-ld-offer');}}}catch{}}
+function extractPagePrices(html='',url=''){
+ const out=[],seen=new Set(),add=(price,currency,kind)=>{const n=Number(String(price||'').replace(/,/g,''));if(!Number.isFinite(n)||n<=0||n>100000000)return;const k=[n,currency,kind].join('|');if(!seen.has(k)){seen.add(k);out.push({amount:n,currency:currency||'',kind,sourceUrl:url});}};
+ const p=metaValue(html,'product:price:amount')||metaValue(html,'og:price:amount'),cur=metaValue(html,'product:price:currency')||metaValue(html,'og:price:currency');if(p)add(p,cur,'structured-meta');
+ for(const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const parsed=JSON.parse(m[1]),q=Array.isArray(parsed)?[...parsed]:[parsed];while(q.length){const x=q.shift();if(!x||typeof x!=='object')continue;if(Array.isArray(x['@graph']))q.push(...x['@graph']);const ts=Array.isArray(x['@type'])?x['@type']:[x['@type']];if(ts.some(t=>/^(Product|ProductGroup)$/i.test(String(t)))){for(const o of (x.offers?(Array.isArray(x.offers)?x.offers:[x.offers]):[]))add(o.price||o.lowPrice,o.priceCurrency,'json-ld-offer');}}}catch{}}
  return out.slice(0,8);
 }
 function platform(host=''){const h=host.toLowerCase();if(/amazon\./.test(h))return'Amazon';if(/flipkart\./.test(h))return'Flipkart';if(/reddit\./.test(h))return'Reddit';if(/youtube\.|youtu\.be/.test(h))return'YouTube';if(/trustpilot\./.test(h))return'Trustpilot';if(/mouthshut\./.test(h))return'MouthShut';if(/ebay\./.test(h))return'eBay';if(/walmart\./.test(h))return'Walmart';if(/bis\.gov\.in/.test(h))return'BIS India';if(/consumeraffairs|consumerhelpline/.test(h))return'India Consumer Affairs';if(/cpsc\.gov|recalls\.gov/.test(h))return'Safety authority';return h.replace(/^www\./,'');}
