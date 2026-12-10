@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, reviewMatch, reviewDedupeKey } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -69,4 +69,22 @@ test('classifies review excerpts by product identity strength',()=>{
 test('deduplicates identical review text regardless of whitespace and case',()=>{
  assert.equal(reviewDedupeKey('I bought this bottle and it works well.'),reviewDedupeKey('  I BOUGHT this bottle, and it works well. '));
  assert.notEqual(reviewDedupeKey('I bought this bottle and it works well.'),reviewDedupeKey('I bought this bottle and it leaks.'));
+});
+
+test('extracts product identity with structured price offers',()=>{
+ const product={'@type':'Product',name:'Milton Duo Dlx Bottle',brand:{name:'Milton'},model:'Duo Dlx',sku:'MD750',gtin13:'8901234567890',offers:{price:'799',priceCurrency:'INR',availability:'https://schema.org/InStock',seller:{name:'Example Seller'}}};
+ const html='<script type="application/ld+json">'+JSON.stringify(product)+'</script>';
+ const price=extractPagePrices(html,'https://shop.example/item')[0];
+ assert.equal(price.model,'Duo Dlx');
+ assert.equal(price.sku,'MD750');
+ assert.equal(price.seller,'Example Seller');
+});
+test('only exact product variants are marked comparable in price comparison',()=>{
+ const listing={brand:'Milton',productName:'Milton Duo Dlx 750 ml Steel Bottle',model:'Duo Dlx',sku:'MD750',gtin:'8901234567890'};
+ const evidence=[{id:'s1',platform:'Marketplace',title:'Exact match',prices:[{amount:799,currency:'INR',brand:'Milton',productName:'Milton Duo Dlx Bottle',model:'Duo Dlx',sku:'MD750',gtin:'8901234567890'}]},{id:'s2',platform:'Marketplace',title:'Uncertain match',prices:[{amount:499,currency:'INR',brand:'Milton',productName:'Milton Bottle'}]}];
+ const prices=buildPriceComparison(listing,evidence);
+ assert.equal(prices[0].identityStatus,'exact');
+ assert.equal(prices[0].comparable,true);
+ assert.equal(prices[1].identityStatus,'uncertain');
+ assert.equal(prices[1].comparable,false);
 });
