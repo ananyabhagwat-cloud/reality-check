@@ -83,7 +83,7 @@ function reviewMatch(text,input){
  return{status:'excluded',score:0,reason:'The excerpt does not establish a match to this product.'};
 }
 function reviewDedupeKey(text){
- const normalized=String(text||'').toLowerCase().replace(/https?:\\/\\/\\S+/g,' ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+ const normalized=String(text||'').toLowerCase().replaceAll('https://',' ').replaceAll('http://',' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).join(' ');
  return createHash('sha256').update(normalized).digest('hex');
 }
 function reviewLines(body,title,input){const id=identity(input),context=(title+' '+body.slice(0,1800)).toLowerCase();if(!id.terms.some(t=>context.includes(t))&&!id.asin)return[];const pattern=/\b(i|my|we|our)\b.{0,100}\b(bought|ordered|purchased|received|used|tried|owned|returned|replaced)\b|\b(after|since)\s+(using|buying|ordering)\b|\b(stopped working|leaked|broke|broken|durable|poor quality|good quality|worth the money|not worth)\b/i;return[...new Set(body.split(/[\n.!?]+/).map(x=>x.trim()).filter(x=>x.length>=90&&x.length<=650&&pattern.test(x)&&id.terms.some(t=>x.toLowerCase().includes(t))))].slice(0,12);}
