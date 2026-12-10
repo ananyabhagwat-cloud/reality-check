@@ -84,10 +84,10 @@ function extractPagePrices(html='',url=''){
  return out.slice(0,8);
 }
 function buildPriceComparison(listingDetails,sourceEvidence){
- const target={brand:String(listingDetails?.brand||'').toLowerCase(),name:tokens(listingDetails?.productName||''),model:String(listingDetails?.model||'').toLowerCase(),sku:String(listingDetails?.sku||'').toLowerCase(),gtin:String(listingDetails?.gtin||'').toLowerCase()};
+ const targetBrand=String(listingDetails?.brand||'').toLowerCase(),target={brand:targetBrand,name:tokens(listingDetails?.productName||'').filter(t=>!tokens(targetBrand).includes(t)),model:String(listingDetails?.model||'').toLowerCase(),sku:String(listingDetails?.sku||'').toLowerCase(),gtin:String(listingDetails?.gtin||'').toLowerCase()};
  const prices=sourceEvidence.flatMap(source=>(source.prices||[]).map(p=>({...p,sourceId:source.id,platform:source.platform,title:source.title,checkedAt:new Date().toISOString()})));
  return prices.map(p=>{
-  const brand=String(p.brand||'').toLowerCase(),name=tokens(p.productName||''),model=String(p.model||'').toLowerCase(),sku=String(p.sku||'').toLowerCase(),gtin=String(p.gtin||'').toLowerCase();
+  const brand=String(p.brand||'').toLowerCase(),name=tokens(p.productName||'').filter(t=>!tokens(brand).includes(t)),model=String(p.model||'').toLowerCase(),sku=String(p.sku||'').toLowerCase(),gtin=String(p.gtin||'').toLowerCase();
   let identityStatus='uncertain',identityReason='The page exposes a price but not enough structured product identity to confirm the exact variant.';
   if(target.gtin&&gtin&&target.gtin===gtin){identityStatus='exact';identityReason='GTIN matches the submitted listing.';}
   else if(target.sku&&sku&&target.sku===sku){identityStatus='exact';identityReason='SKU matches the submitted listing.';}
