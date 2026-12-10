@@ -56,10 +56,45 @@ function extractListingDetails(html='',url='',input={}){
  return {productName,brand:String(brand||''),title:title||metaTitle||h1,description:description||String(product?.description||''),image,model:String(product?.model||product?.mpn||''),sku:String(product?.sku||''),gtin:String(product?.gtin||product?.gtin13||product?.gtin14||''),specifications,offers:prices,sourceUrl:url,extractedAt:new Date().toISOString()};
 }
 function extractPagePrices(html='',url=''){
- const out=[],seen=new Set(),add=(price,currency,kind)=>{const n=Number(String(price||'').replace(/,/g,''));if(!Number.isFinite(n)||n<=0||n>100000000)return;const k=[n,currency,kind].join('|');if(!seen.has(k)){seen.add(k);out.push({amount:n,currency:currency||'',kind,sourceUrl:url});}};
- const p=metaValue(html,'product:price:amount')||metaValue(html,'og:price:amount'),cur=metaValue(html,'product:price:currency')||metaValue(html,'og:price:currency');if(p)add(p,cur,'structured-meta');
- for(const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{const parsed=JSON.parse(m[1]),q=Array.isArray(parsed)?[...parsed]:[parsed];while(q.length){const x=q.shift();if(!x||typeof x!=='object')continue;if(Array.isArray(x['@graph']))q.push(...x['@graph']);const ts=Array.isArray(x['@type'])?x['@type']:[x['@type']];if(ts.some(t=>/^(Product|ProductGroup)$/i.test(String(t)))){for(const o of (x.offers?(Array.isArray(x.offers)?x.offers:[x.offers]):[]))add(o.price||o.lowPrice,o.priceCurrency,'json-ld-offer');}}}catch{}}
+ const out=[],seen=new Set();
+ const add=(offer,product={},kind='json-ld-offer')=>{
+  const n=Number(String(offer.price||offer.lowPrice||'').replace(/,/g,''));
+  if(!Number.isFinite(n)||n<=0||n>100000000)return;
+  const brand=typeof product.brand==='string'?product.brand:product.brand?.name||'';
+  const record={amount:n,currency:String(offer.priceCurrency||''),kind,sourceUrl:String(offer.url||url),productName:String(product.name||''),brand:String(brand),model:String(product.model||product.mpn||''),sku:String(product.sku||''),gtin:String(product.gtin||product.gtin13||product.gtin14||''),seller:String(offer.seller?.name||''),availability:String(offer.availability||''),variant:String(product.color||product.size||'')};
+  const key=[record.amount,record.currency,record.sku,record.gtin,record.model,record.sourceUrl].join('|');
+  if(!seen.has(key)){seen.add(key);out.push(record);}
+ };
+ const p=metaValue(html,'product:price:amount')||metaValue(html,'og:price:amount'),cur=metaValue(html,'product:price:currency')||metaValue(html,'og:price:currency');
+ if(p)add({price:p,priceCurrency:cur,url}, {name:metaValue(html,'og:title')},'structured-meta');
+ for(const m of html.matchAll(/<script[^>]+type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)){
+  try{
+   const parsed=JSON.parse(m[1].trim()),q=Array.isArray(parsed)?[...parsed]:[parsed];
+   while(q.length){
+    const x=q.shift();if(!x||typeof x!=='object')continue;
+    if(Array.isArray(x['@graph']))q.push(...x['@graph']);
+    const ts=Array.isArray(x['@type'])?x['@type']:[x['@type']];
+    if(ts.some(t=>/^(Product|ProductGroup)$/i.test(String(t)))){
+     const offers=x.offers?(Array.isArray(x.offers)?x.offers:[x.offers]):[];
+     for(const offer of offers)add(offer,x);
+    }
+   }
+  }catch{}
+ }
  return out.slice(0,8);
+}
+function buildPriceComparison(listingDetails,sourceEvidence){
+ const target={brand:String(listingDetails?.brand||'').toLowerCase(),name:tokens(listingDetails?.productName||''),model:String(listingDetails?.model||'').toLowerCase(),sku:String(listingDetails?.sku||'').toLowerCase(),gtin:String(listingDetails?.gtin||'').toLowerCase()};
+ const prices=sourceEvidence.flatMap(source=>(source.prices||[]).map(p=>({...p,sourceId:source.id,platform:source.platform,title:source.title,checkedAt:new Date().toISOString()})));
+ return prices.map(p=>{
+  const brand=String(p.brand||'').toLowerCase(),name=tokens(p.productName||''),model=String(p.model||'').toLowerCase(),sku=String(p.sku||'').toLowerCase(),gtin=String(p.gtin||'').toLowerCase();
+  let identityStatus='uncertain',identityReason='The page exposes a price but not enough structured product identity to confirm the exact variant.';
+  if(target.gtin&&gtin&&target.gtin===gtin){identityStatus='exact';identityReason='GTIN matches the submitted listing.';}
+  else if(target.sku&&sku&&target.sku===sku){identityStatus='exact';identityReason='SKU matches the submitted listing.';}
+  else if(target.model&&model&&target.model===model&&(!target.brand||brand===target.brand)){identityStatus='exact';identityReason='Model and brand match the submitted listing.';}
+  else if((!target.brand||brand===target.brand)&&name.filter(t=>target.name.includes(t)).length>=2){identityStatus='likely';identityReason='Multiple product-name terms match, but exact variant identifiers are unavailable.';}
+  return {...p,identityStatus,identityReason,comparable:identityStatus==='exact'&&Boolean(p.currency)};
+ });
 }
 function platform(host=''){const h=host.toLowerCase();if(/amazon\./.test(h))return'Amazon';if(/flipkart\./.test(h))return'Flipkart';if(/reddit\./.test(h))return'Reddit';if(/youtube\.|youtu\.be/.test(h))return'YouTube';if(/trustpilot\./.test(h))return'Trustpilot';if(/mouthshut\./.test(h))return'MouthShut';if(/ebay\./.test(h))return'eBay';if(/walmart\./.test(h))return'Walmart';if(/bis\.gov\.in/.test(h))return'BIS India';if(/consumeraffairs|consumerhelpline/.test(h))return'India Consumer Affairs';if(/cpsc\.gov|recalls\.gov/.test(h))return'Safety authority';return h.replace(/^www\./,'');}
 function category(host){const p=platform(host);if(['Amazon','Flipkart','eBay','Walmart'].includes(p))return'Marketplace';if(['Reddit','YouTube','Trustpilot','MouthShut'].includes(p))return'Community and user discussion';if(['BIS India','India Consumer Affairs','Safety authority'].includes(p))return'Official safety and consumer information';return'Public web source';}
@@ -134,9 +169,9 @@ export async function runInvestigation(id){
   const analysis=await ollama({product:resolvedInput,originalListingDetails:listingDetails,identifiers:idn,sourceEvidence,reviewExcerpts:reviewEvidence});
   const ids=new Set(sourceEvidence.map(s=>s.id)),findings=(Array.isArray(analysis.findings)?analysis.findings:[]).map(f=>({...f,sourceIds:(Array.isArray(f.sourceIds)?f.sourceIds.map(String):[]).filter(x=>ids.has(x))})).filter(f=>f.sourceIds.length&&asString(f.claim).trim());
   await step('Validating source citations and assembling final report',92);
-  await Report.create({investigation:id,version:(await Report.countDocuments({investigation:id}))+1,summary:asString(analysis.summary)||'Evidence review completed. Read findings and limitations carefully.',overallAssessment:findings.length?asString(analysis.overallAssessment)||'Inconclusive':'Inconclusive',findings,unknowns:Array.isArray(analysis.unknowns)?analysis.unknowns.map(asString).filter(Boolean):[],limitations:[...(Array.isArray(analysis.limitations)?analysis.limitations.map(asString).filter(Boolean):[]),...limitations],sourceIds:finalSources.map(s=>s._id),reviewSummary:{...(analysis.reviewSummary&&typeof analysis.reviewSummary==='object'?analysis.reviewSummary:{}),extractedReviewCount:reviews.length,sourceCount:counts,providerDiagnostics:found.diagnostics},productDetails:listingDetails,priceComparison:sourceEvidence.flatMap(s=>s.prices.map(p=>({...p,sourceId:s.id,platform:s.platform,title:s.title}))).filter(p=>p.amount)});
+  await Report.create({investigation:id,version:(await Report.countDocuments({investigation:id}))+1,summary:asString(analysis.summary)||'Evidence review completed. Read findings and limitations carefully.',overallAssessment:findings.length?asString(analysis.overallAssessment)||'Inconclusive':'Inconclusive',findings,unknowns:Array.isArray(analysis.unknowns)?analysis.unknowns.map(asString).filter(Boolean):[],limitations:[...(Array.isArray(analysis.limitations)?analysis.limitations.map(asString).filter(Boolean):[]),...limitations],sourceIds:finalSources.map(s=>s._id),reviewSummary:{...(analysis.reviewSummary&&typeof analysis.reviewSummary==='object'?analysis.reviewSummary:{}),extractedReviewCount:reviews.length,sourceCount:counts,providerDiagnostics:found.diagnostics},productDetails:listingDetails,priceComparison:buildPriceComparison(listingDetails,sourceEvidence)});
   investigation.status='complete';investigation.progress=100;investigation.currentStage='Detailed report ready';investigation.errorMessage=null;await investigation.save();job.status='complete';job.stage='complete';await job.save();
  }catch(error){console.error('[RealityCheck] Investigation failed',{investigationId:String(id),stage:investigation.currentStage,error:error.message});investigation.status='failed';investigation.currentStage='Investigation stopped';investigation.errorMessage=error.message;await investigation.save();job.status='failed';job.error=error.message;await job.save();}
 }
 
-export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, reviewMatch, reviewDedupeKey };
+export { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey };
