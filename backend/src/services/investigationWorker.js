@@ -227,7 +227,7 @@ function reviewDedupeKey(text){
  return createHash('sha256').update(normalized).digest('hex');
 }
 function htmlFragmentText(fragment=''){return cleanText(fragment.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ')).replace(/\s+/g,' ').trim();}
-function extractPlatformReviews(html='',host='',input={}){
+function extractPlatformReviews(html='',host='',input={},context=''){
  const h=host.toLowerCase(),platformName=platform(h),rows=[],seen=new Set();
  const patterns=[];
  if(/amazon\./.test(h))patterns.push({re:/<[^>]+data-hook=["']review["'][^>]*>([\s\S]*?)(?=<[^>]+data-hook=["']review["']|$)/gi,verified:/verified purchase/i});
@@ -238,7 +238,7 @@ function extractPlatformReviews(html='',host='',input={}){
  if(/youtube\.com|youtu\.be/.test(h))patterns.push({re:/<(?:yt-attributed-string|div)[^>]+(?:id=["']content-text["']|class=["'][^"']*comment-renderer-text[^"']*)[^>]*>([\s\S]*?)<\/(?:yt-attributed-string|div)>/gi});
  for(const pattern of patterns){let match;while((match=pattern.re.exec(html))&&rows.length<40){
   const fragment=match[1],text=htmlFragmentText(fragment);if(text.length<80||text.length>1400)continue;
-  const identityResult=reviewMatch(text,input);if(identityResult.status==='excluded')continue;
+  const identityResult=reviewMatch(text+' '+String(context||''),input);if(identityResult.status==='excluded')continue;
   const dedupe=reviewDedupeKey(text);if(seen.has(dedupe))continue;seen.add(dedupe);
   const ratingMatch=fragment.match(/(?:rating|star-rating)[^>]*>([0-5](?:\.[0-9])?)/i)||fragment.match(/aria-label=["']([0-5](?:\.[0-9])?) out of 5/i);
   const dateMatch=fragment.match(/(?:datePublished|review-date|reviewDate)[^>]*content=["']([^"']+)/i)||fragment.match(/<time[^>]+datetime=["']([^"']+)/i);
@@ -351,7 +351,7 @@ export async function runInvestigation(id){
   await step('Retrieving candidate pages before judging product relevance',28);
   await mapLimit(audit,4,async item=>{try{const page=await safeFetch(item.candidate.url),body=cleanText(page.html);if(body.length<100)throw Error('Page returned too little readable content.');const title=pageTitle(page.html)||item.candidate.title||'Untitled public page',host=new URL(page.url).hostname,match=relevance((title+' '+page.url+' '+body.slice(0,12000)),resolvedInput);item.source.title=title;item.source.publisher=host;item.source.platform=platform(host);item.source.category=category(host);item.source.url=page.url;item.source.canonicalUrl=page.url;item.source.contentType=page.contentType;item.source.renderedWithBrowser=page.rendered===true;item.source.retrievedAt=new Date();item.source.relevanceScore=match.score;item.source.excerpt=body.slice(0,18000);item.source.priceEvidence=extractPagePrices(page.html,page.url);if(!match.accepted){item.source.fetchStatus='excluded';item.source.accessError='Retrieved successfully but excluded: '+match.reason+'. Relevance score '+match.score+'/100.';item.source.snippet=body.slice(0,500);counts.excluded++;}else{item.source.fetchStatus='retrieved';item.source.snippet=body.slice(0,700);item.source.sourceType=REVIEW_HOSTS.test(host)?'marketplace-or-community':'public-page';counts.retrieved++;counts.accepted++;if(REVIEW_HOSTS.test(host)){
  const structured=extractStructuredReviews(page.html,title,resolvedInput);
- const platformReviews=extractPlatformReviews(page.html,host,resolvedInput);const candidates=[...structured,...platformReviews,...reviewLines(body,title,resolvedInput).map(text=>({text,rating:null,reviewDate:null,verifiedPurchase:null,identity:reviewMatch(text,resolvedInput)}))];
+ const platformReviews=extractPlatformReviews(page.html,host,resolvedInput,title);const candidates=[...structured,...platformReviews,...reviewLines(body,title,resolvedInput).map(text=>({text,rating:null,reviewDate:null,verifiedPurchase:null,identity:reviewMatch(text,resolvedInput)}))];
  for(const review of candidates){
   const match=review.identity||reviewMatch(review.text,resolvedInput);
   if(match.status==='excluded')continue;
