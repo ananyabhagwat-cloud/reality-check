@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, validateAnalysisResponse } from '../src/services/investigationWorker.js';
+import { identity, searchEngine, relevance, ddgLinks, bingLinks, extractListingDetails, extractPagePrices, buildPriceComparison, reviewMatch, reviewDedupeKey, mapLimit, normalizeClaimChecks, productMemoryKey, buildEvidenceCoverage, extractStructuredReviews, extractPlatformReviews, validateAnalysisResponse, needsBrowserRendering, mergeHistory } from '../src/services/investigationWorker.js';
 
 test('extracts Amazon ASIN and readable product name from listing URL',()=>{
  const id=identity({inputType:'link',primary:'https://www.amazon.in/Wireless-Microphone-Bluetooth-Recording/dp/B0H2LPV5B3'});
@@ -63,7 +63,8 @@ test('extracts structured listing price without guessing plain-text prices',()=>
 test('classifies review excerpts by product identity strength',()=>{
  const input={inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'};
  assert.equal(reviewMatch('I bought the Milton Duo Dlx 750 ml steel bottle last month and it is good.',input).status,'likely');
- assert.equal(reviewMatch('I bought a Milton bottle last month and it is good.',input).status,'uncertain');
+ assert.equal(reviewMatch('I bought a Milton bottle last month and it is good.',input).status,'excluded');
+ assert.equal(reviewMatch('I bought a Milton Duo bottle last month and it is good.',input).status,'uncertain');
  assert.equal(reviewMatch('I bought a completely different product last month and it is good.',input).status,'excluded');
 });
 test('deduplicates identical review text regardless of whitespace and case',()=>{
@@ -128,12 +129,13 @@ test('does not mistake anti-bot or generic store pages for product identity',()=
 
 test('builds transparent source, review, price and claim coverage metrics',()=>{
  const coverage=buildEvidenceCoverage(
-  [{fetchStatus:'retrieved',platform:'Reddit'},{fetchStatus:'excluded',platform:'Amazon'},{fetchStatus:'unavailable',platform:'Flipkart'}],
+  [{fetchStatus:'retrieved',platform:'Reddit',renderedWithBrowser:true},{fetchStatus:'excluded',platform:'Amazon'},{fetchStatus:'unavailable',platform:'Flipkart'}],
   [{reviewIdentityStatus:'exact'},{reviewIdentityStatus:'likely'},{reviewIdentityStatus:'uncertain'}],
   [{comparable:true,identityStatus:'exact'},{comparable:false,identityStatus:'likely'}],
   [{status:'manufacturer-stated'},{status:'unverified'}],
   [{provider:'Google',queriesAttempted:4,resultsReturned:7,errors:[{query:'x',error:'blocked'}]},{provider:'Bing',queriesAttempted:4,resultsReturned:3,errors:[]}]);
- assert.deepEqual(coverage.sources,{discovered:0,retrieved:1,partial:0,unavailable:1,excluded:1,failed:0});
+ assert.deepEqual(coverage.sources,{discovered:3,retrieved:1,partial:0,unavailable:1,excluded:1,failed:0});
+ assert.equal(coverage.browserRenderedSources,1);
  assert.deepEqual(coverage.reviews,{exact:1,likely:1,uncertain:1,excluded:0});
  assert.deepEqual(coverage.prices,{total:2,comparable:1,likely:1,uncertain:0});
  assert.equal(coverage.claims.independentlySupported,0);
@@ -169,4 +171,55 @@ test('validates and bounds Ollama report fields before persistence',()=>{
 test('rejects non-object Ollama responses',()=>{
  assert.throws(()=>validateAnalysisResponse(null),/JSON object/);
  assert.throws(()=>validateAnalysisResponse([]),/JSON object/);
+});
+
+test('extracts review text from platform-specific review containers',()=>{
+ const input={inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'};
+ const review='I bought the Milton Duo Dlx 750 ml steel bottle for my daily commute and have used it for several weeks. The lid stays secure and the steel body feels sturdy.';
+ const cases=[
+  ['www.amazon.in','<div data-hook="review">'+review+' Verified Purchase</div>',true],
+  ['www.flipkart.com','<div class="t-ZTKy">'+review+'</div>',null],
+  ['www.reddit.com','<shreddit-comment data-testid="comment">'+review+'</shreddit-comment>',null],
+  ['www.trustpilot.com','<p data-service-review-text-typography>'+review+'</p>',null],
+  ['www.mouthshut.com','<div class="review-content">'+review+'</div>',null],
+  ['www.youtube.com','<yt-attributed-string id="content-text">'+review+'</yt-attributed-string>',null]
+ ];
+ for(const [host,html,verified] of cases){
+  const rows=extractPlatformReviews(html,host,input);
+  assert.equal(rows.length,1,host);
+  assert.match(rows[0].text,/Milton Duo Dlx/);
+  assert.equal(rows[0].verifiedPurchase,verified,host);
+ }
+});
+test('does not create platform review records from unrelated or short fragments',()=>{
+ const html='<p data-service-review-text-typography>Nice product.</p><p data-service-review-text-typography>I bought a different brand phone and used it for a month. It has a bright screen but the battery is average.</p>';
+ assert.deepEqual(extractPlatformReviews(html,'www.trustpilot.com',{inputType:'details',primary:'Milton Duo Dlx steel bottle',brand:'Milton'}),[]);
+});
+
+test('flags JavaScript shells and bot challenges for optional browser rendering',()=>{
+ assert.equal(needsBrowserRendering('<html><head><title>Enable JavaScript</title></head><body>Please enable JavaScript</body></html>'),true);
+ assert.equal(needsBrowserRendering('<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>'),true);
+ assert.equal(needsBrowserRendering('<html><head><title>Milton Duo Dlx Bottle</title></head><body>'+('Milton Duo Dlx bottle product details '.repeat(30))+'</body></html>'),false);
+});
+
+test('merges product review and claim history by stable keys and keeps latest observations',()=>{
+ const old=[{historyKey:'review-1',excerpt:'Older text',lastSeenAt:'2026-01-01T00:00:00.000Z'},{historyKey:'claim-1',claim:'Capacity is 750 ml',lastSeenAt:'2026-01-01T00:00:00.000Z'}];
+ const incoming=[{historyKey:'review-1',excerpt:'Updated text',lastSeenAt:'2026-02-01T00:00:00.000Z'},{historyKey:'review-2',excerpt:'Second review',lastSeenAt:'2026-02-01T00:00:00.000Z'}];
+ const merged=mergeHistory(old,incoming,10);
+ assert.equal(merged.length,3);
+ assert.equal(merged.find(x=>x.historyKey==='review-1').excerpt,'Updated text');
+ assert.equal(merged.find(x=>x.historyKey==='review-2').excerpt,'Second review');
+});
+test('bounds stored product history to the newest entries',()=>{
+ const rows=Array.from({length:8},(_,i)=>({historyKey:String(i),lastSeenAt:new Date(2026,0,i+1)}));
+ const merged=mergeHistory([],rows,3);
+ assert.deepEqual(merged.map(x=>x.historyKey),['5','6','7']);
+});
+
+test('does not count brand and generic category terms as a product identity match',()=>{
+ const input={inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'};
+ assert.equal(relevance('Milton | Homeware and Kitchenware Products Online water bottles and flasks',input).accepted,false);
+ assert.equal(relevance('John Milton - Wikipedia biography and poetry',input).accepted,false);
+ assert.equal(relevance('Hamilton India houseware and cookware brands',input).accepted,false);
+ assert.equal(relevance('Milton Duo Dlx 750 ml steel bottle product specifications and reviews',input).accepted,true);
 });

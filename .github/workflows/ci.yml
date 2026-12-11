@@ -37,4 +37,12 @@ jobs:
       - run: node --check src/app.js
       - run: node --check src/models.js
       - run: node --check src/services/investigationWorker.js
+      - run: node --check scripts/investigation-smoke.js
       - run: npm test
+
+  backend-container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build backend container with Chromium
+        run: docker build -t reality-check-backend-ci ./backend
