@@ -133,7 +133,7 @@ test('builds transparent source, review, price and claim coverage metrics',()=>{
   [{comparable:true,identityStatus:'exact'},{comparable:false,identityStatus:'likely'}],
   [{status:'manufacturer-stated'},{status:'unverified'}],
   [{provider:'Google',queriesAttempted:4,resultsReturned:7,errors:[{query:'x',error:'blocked'}]},{provider:'Bing',queriesAttempted:4,resultsReturned:3,errors:[]}]);
- assert.deepEqual(coverage.sources,{discovered:0,retrieved:1,partial:0,unavailable:1,excluded:1,failed:0});
+ assert.deepEqual(coverage.sources,{discovered:3,retrieved:1,partial:0,unavailable:1,excluded:1,failed:0});
  assert.equal(coverage.browserRenderedSources,1);
  assert.deepEqual(coverage.reviews,{exact:1,likely:1,uncertain:1,excluded:0});
  assert.deepEqual(coverage.prices,{total:2,comparable:1,likely:1,uncertain:0});
@@ -214,3 +214,5 @@ test('bounds stored product history to the newest entries',()=>{
  const merged=mergeHistory([],rows,3);
  assert.deepEqual(merged.map(x=>x.historyKey),['5','6','7']);
 });
+
+test('does not count brand and generic category terms as a product identity match',()=>{\n const input={inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'};\n assert.equal(relevance('Milton | Homeware and Kitchenware Products Online water bottles and flasks',input).accepted,false);\n assert.equal(relevance('John Milton - Wikipedia biography and poetry',input).accepted,false);\n assert.equal(relevance('Hamilton India houseware and cookware brands',input).accepted,false);\n assert.equal(relevance('Milton Duo Dlx 750 ml steel bottle product specifications and reviews',input).accepted,true);\n});\n
