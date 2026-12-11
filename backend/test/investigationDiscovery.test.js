@@ -63,7 +63,8 @@ test('extracts structured listing price without guessing plain-text prices',()=>
 test('classifies review excerpts by product identity strength',()=>{
  const input={inputType:'details',primary:'Milton Duo Dlx 750 ml steel bottle',brand:'Milton'};
  assert.equal(reviewMatch('I bought the Milton Duo Dlx 750 ml steel bottle last month and it is good.',input).status,'likely');
- assert.equal(reviewMatch('I bought a Milton bottle last month and it is good.',input).status,'uncertain');
+ assert.equal(reviewMatch('I bought a Milton bottle last month and it is good.',input).status,'excluded');
+ assert.equal(reviewMatch('I bought a Milton Duo bottle last month and it is good.',input).status,'uncertain');
  assert.equal(reviewMatch('I bought a completely different product last month and it is good.',input).status,'excluded');
 });
 test('deduplicates identical review text regardless of whitespace and case',()=>{
